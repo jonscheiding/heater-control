@@ -57,7 +57,8 @@ Heaters are **config entries**, not YAML. On the box: Settings → Devices &
 Services → **Add integration** → **Heater Control**, then choose
 
 - **Real heater** — pick the switch entity that controls it. Optionally pick its
-  power sensor and, on Z-Wave devices, its diagnostic **Node status** sensor.
+  power sensor and, on Z-Wave devices, its diagnostic **Node status** sensor
+  (Zigbee has no equivalent — see "Reachability" below, and leave it blank).
   Set the tail number, aircraft type, and how long it may stay on.
 - **Virtual heater** — a simulated heater with no hardware behind it, for dev and
   the demo. It brings its own power sensor, node-status sensor, simulate-offline
@@ -109,6 +110,39 @@ Note the heater entity stays **available** even when unreachable. Home Assistant
 drops custom attributes from an unavailable entity, so going unavailable would
 take `n_number` and `aircraft_type` with it and break the app's scheduling
 dialog.
+
+### Zigbee (ZHA)
+
+ZHA has **no equivalent of the Node status sensor** — leave that field blank for
+Zigbee heaters. ZHA is one of the integrations that reports availability
+honestly: its device-level `available` flag propagates straight to the switch
+entity, so the fallback path above is the correct one.
+
+The catch is latency. ZHA only pings a device once it has been silent for longer
+than `consider_unavailable_mains`; below that threshold it unconditionally
+asserts the device is available, without probing. The default is **7200s (2
+hours)**, so out of the box a heater whose plug lost power keeps reporting
+`reachable: true` and an actionable power button for two hours. The prod box is
+set to **300s**, which suits these plugs — they report voltage and power every
+few minutes, so ordinary traffic keeps them fresh, and a real gap triggers a ping
+that either succeeds and resets the counter or fails and flips the device.
+Detection lands at roughly the threshold plus two minutes: after it elapses, ZHA
+needs up to three more checker cycles (30–45s each) of failed pings.
+
+Two things to know about that setting:
+
+- It is **global to ZHA**, not per-device, so it applies to every mains Zigbee
+  device on the box.
+- It lives in the ZHA config entry, **not in this repo** — `deploy/push.sh` does
+  not ship it. Re-adding or migrating the ZHA integration resets it to 2 hours.
+
+Set it in the ZHA configuration panel, or over the WebSocket API with
+`zha/configuration/update`. To see what ZHA actually believes about a device —
+`available`, `last_seen`, `lqi`, `quirk_class` — use the `zha/devices` WebSocket
+command; none of it is on the REST API, and `last_seen` is absent from the
+config-entry diagnostics dump. Ignore the `sensor.<device>_lqi` / `_rssi`
+diagnostic entities for this purpose: they are disabled by default and freeze at
+their last value when a device dies, so they cannot indicate reachability.
 
 ## Auto-off
 
