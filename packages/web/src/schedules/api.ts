@@ -133,9 +133,9 @@ async function listFromCalendar(
       const endVal = toInstantIso(e.end, haTimeZone);
       const description = (e.description ?? "").trim();
       const payload = parsePayload(description);
-      // Structured events carry entity_id in the JSON; tolerate a legacy
-      // plain-entity_id description too.
-      const entityId = (payload?.entity_id ?? description).trim();
+      // Every event carries a JSON payload; one without a usable entity_id is
+      // dropped below rather than guessed at.
+      const entityId = (payload?.entity_id ?? "").trim();
       if (!e.uid || !entityId || !startVal || !endVal) return null;
 
       const source: ScheduleSource =

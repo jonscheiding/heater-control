@@ -195,27 +195,17 @@ describe("listSchedules", () => {
     expect((await list())[0]?.source).toBe("local");
   });
 
-  it("tolerates a legacy bare entity_id description", async () => {
-    serve({
-      [SCHEDULES_CALENDAR]: [
-        smEvent({ uid: "legacy-1", description: " switch.heater_3 " }),
-      ],
-      [SCHEDULEMASTER_CALENDAR]: [],
-    });
-
-    expect((await list())[0]).toMatchObject({
-      entityId: "switch.heater_3",
-      source: "local",
-      username: null,
-      flightStartIso: null,
-    });
-  });
-
   it("skips events with no uid, no target, or an unusable timestamp", async () => {
     serve({
       [SCHEDULES_CALENDAR]: [
         smEvent({ uid: undefined }),
         smEvent({ uid: "no-target", description: "" }),
+        // The description is a JSON payload; a bare entity_id is not read as one.
+        smEvent({ uid: "bare-entity-id", description: " switch.heater_3 " }),
+        smEvent({
+          uid: "no-entity-id",
+          description: JSON.stringify({ source: "local" }),
+        }),
         smEvent({ uid: "no-start", start: undefined }),
         smEvent({ uid: "bad-start", start: { dateTime: "not a timestamp" } }),
       ],
