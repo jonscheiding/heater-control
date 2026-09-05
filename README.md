@@ -32,7 +32,8 @@ pilot's browser ──▶ SPA (Netlify) ──▶ Home Assistant ──▶ heate
 - **OIDC proxy** (`packages/oidc-proxy/`) — wraps the ScheduleMaster login
   scraper (`packages/sm-client/`) in a standards-compliant OIDC provider, which
   HA consumes via the [`auth_oidc`](https://github.com/christiaangoossens/hass-oidc-auth)
-  HACS integration.
+  integration ([our fork](https://github.com/jonscheiding/hass-oidc-auth), built
+  from a pinned tag by the deploy tooling — no HACS install).
 
 ## Repository layout
 

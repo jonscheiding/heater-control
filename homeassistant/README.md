@@ -43,10 +43,10 @@ aircraft_type, comment}`. The turn-on automation reads `entity_id` from it (and
   `ha-dev/render_config.py` turns it into the `heater_control.yaml` include that
   the integration imports as config entries, because dev wipes `.storage` on
   reset and can't be configured by clicking. The prod box has no roster.
-- `patches/` — local overrides applied on top of the `auth_oidc` integration
-  (see `patches/README.md`). Both the container (at build time) and
-  `deploy/push.sh --oidc` (which ships the pinned + pre-patched component to
-  HAOS) overlay these, so no HACS install or manual reapply is needed.
+- The `auth_oidc` integration is **not** vendored here — both the container (at
+  build time) and `deploy/push.sh --oidc` download a pinned release of our
+  [fork](https://github.com/jonscheiding/hass-oidc-auth), so no HACS install is
+  needed and both environments run identical code. See "OIDC login" below.
 - `custom_components/schedulemaster/` — the ScheduleMaster integration (see
   "ScheduleMaster integration" below). Shipped to HAOS by `deploy/push.sh` (part
   of the repo `custom_components/` sync) and baked into the dev image.
@@ -218,6 +218,45 @@ Offline unit tests (parsing + projection) live in
 `homeassistant/tests/schedulemaster/` and run in CI; a live API smoke test runs
 weekly (`schedulemaster-regression` workflow).
 
+## OIDC login
+
+Pilots sign in through `auth_oidc`, which talks to the ScheduleMaster OIDC proxy
+(`packages/oidc-proxy/`). We track a **fork**,
+[`jonscheiding/hass-oidc-auth`](https://github.com/jonscheiding/hass-oidc-auth),
+pinned by `AUTH_OIDC_VERSION` (`ha-dev/Dockerfile` and `deploy/push.sh`, kept in
+sync) — it carries two options this project needs, both set by the config
+renderers:
+
+- `features.disable_device_code_login: true` — skips the "Continue on this
+  device / use a code from another device" screen, making browser login one
+  step. This replaced a local source patch of `endpoints/finish.py`. The
+  cross-device code flow (used by the mobile companion app) is what it gives up.
+- `claims.extra: [email, sub]` — captures those two claims from the proxy onto
+  the user's OIDC credential in `.storage/auth`, refreshed on every login. Also
+  needs `additional_scopes: [email]`, since the proxy only hands out `email`
+  under the email scope. `sub` is the raw ScheduleMaster userid (`userid` in
+  their API); the `sub` HA stores as the identity is that value hashed with the
+  issuer, so it can't be used against ScheduleMaster.
+
+Nothing consumes the captured claims yet — they're there so HA users can be
+matched to ScheduleMaster pilots (e.g. attributing a booking's `user_email` to
+the logged-in user). A component reads them off the user's credentials, and the
+SPA can read its own user's over the websocket API:
+
+```json
+{ "id": 1, "type": "auth_oidc/user_claims" }
+```
+
+which answers `{"claims": {"email": "...", "sub": "..."}}` — empty for users who
+signed in with HA's own auth provider.
+
+Both consumers fetch the release **asset** (`hass-oidc-auth.zip`), not the tag
+source: the asset is built by the fork's release workflow and contains the
+compiled `static/style.css`, which isn't committed — from raw source every
+auth_oidc page 404s on its stylesheet. So a version bump means tagging the fork
+(letting its workflow build and attach the zip, then publishing the release) and
+updating `AUTH_OIDC_VERSION` in both `ha-dev/Dockerfile` and `deploy/push.sh`.
+
 ## What does NOT live here
 
 - HA runtime state: `home-assistant_v2.db`, logs, `.storage/`, registry files.
@@ -240,5 +279,5 @@ weekly (`schedulemaster-regression` workflow).
   ships the iterating config via `deploy/push.sh` — `packages/` and repo-tracked
   `custom_components/` (reload for YAML, restart for components). Heaters
   themselves are config entries and need no deploy at all. `deploy/push.sh --oidc` handles the set-once OIDC
-  bundle: the pinned + patched `auth_oidc` component, the rendered `auth_oidc.yaml`
+  bundle: the pinned `auth_oidc` component, the rendered `auth_oidc.yaml`
   include, and the `sm_oidc_client_secret` in `secrets.yaml`.

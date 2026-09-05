@@ -56,6 +56,9 @@ def render_auth_oidc():
         "client_secret": os.environ.get("OIDC_CLIENT_SECRET", ""),
         "discovery_url": os.environ.get("OIDC_DISCOVERY_URL", ""),
         "display_name": os.environ.get("OIDC_DISPLAY_NAME", "OpenID Connect (SSO)"),
+        # The proxy exposes `email` on its userinfo endpoint, but only under the
+        # email scope — ask for it so the claim below can actually be captured.
+        "additional_scopes": ["email"],
         "features": {
             "automatic_user_linking": True,
             "automatic_person_creation": True,
@@ -63,10 +66,19 @@ def render_auth_oidc():
             "include_groups_scope": False,
             # Force https on generated URLs behind a TLS-terminating proxy (Fly).
             "force_https": _bool("OIDC_FORCE_HTTPS", False),
+            # Skip the "Continue on this device / use a code" screen: pilots log
+            # in in their own browser, so there is nothing to choose. (The
+            # cross-device code flow is what this gives up.)
+            "disable_device_code_login": True,
         },
         "claims": {
             "display_name": "name",
             "username": "preferred_username",
+            # Captured onto the user's OIDC credential (readable over the
+            # websocket API as auth_oidc/user_claims) so we can match HA users
+            # to ScheduleMaster pilots. `sub` is the raw ScheduleMaster userid —
+            # auth_oidc hashes it with the issuer everywhere else.
+            "extra": ["email", "sub"],
         },
     }
 

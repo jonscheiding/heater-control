@@ -4,7 +4,7 @@ Ships config updates to the **production Home Assistant OS box** and applies
 them. Default scope is the config that iterates: `packages/` (the scheduling
 automation) and repo-tracked `custom_components/` (the schedulemaster and
 heater_control integrations). A separate `--oidc` flag handles the set-once OIDC
-bundle (patched `auth_oidc` component + rendered includes + secret).
+bundle (the `auth_oidc` component + rendered includes + secret).
 
 Heaters are **not** deployed — they're config entries added in the HA UI (see
 "Add a heater").
@@ -107,8 +107,9 @@ deploy/push.sh --oidc        # deploy/refresh the OIDC integration + config
 
 Run this at setup, or to bump the pinned version / rotate the client secret. It:
 
-- materializes the pinned + **patched** `auth_oidc` component (the patch is the
-  "Continue on this device" fix in `homeassistant/patches/`) and ships it,
+- materializes the pinned `auth_oidc` component (from the release of our fork
+  that `AUTH_OIDC_VERSION` names, the same one the dev image bakes in) and ships
+  it,
 - renders `auth_oidc.yaml` from `.env` (`OIDC_*`) and ships it,
 - upserts `sm_oidc_client_secret` into the box's `secrets.yaml` (auth_oidc.yaml
   references it via `!secret`), preserving your other secrets,

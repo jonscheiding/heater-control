@@ -30,14 +30,25 @@ def render_auth_oidc():
                 f"client_secret: !secret {SECRET_KEY}",
                 f"discovery_url: {_q(os.environ.get('OIDC_DISCOVERY_URL', ''))}",
                 f"display_name: {_q(os.environ.get('OIDC_DISPLAY_NAME', 'OpenID Connect (SSO)'))}",
+                # The proxy only hands out `email` under the email scope.
+                "additional_scopes:",
+                "  - email",
                 "features:",
                 "  automatic_user_linking: true",
                 "  automatic_person_creation: true",
                 "  include_groups_scope: false",
                 f"  force_https: {'true' if _bool('OIDC_FORCE_HTTPS') else 'false'}",
+                # Skip the "Continue on this device / use a code" screen; pilots
+                # log in in their own browser (gives up cross-device codes).
+                "  disable_device_code_login: true",
                 "claims:",
                 "  display_name: name",
                 "  username: preferred_username",
+                # Stored on the user's OIDC credential for user matching later
+                # (`sub` is the raw ScheduleMaster userid, unhashed).
+                "  extra:",
+                "    - email",
+                "    - sub",
             ]
         )
         + "\n"

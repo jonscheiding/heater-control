@@ -5,7 +5,7 @@
 #   deploy/push.sh [--dry-run] [--no-apply] [--oidc] [--calendar]
 #
 #   (default)   packages/ + repo custom_components/
-#   --oidc      patched auth_oidc component + rendered auth_oidc.yaml + secrets.yaml
+#   --oidc      auth_oidc component + rendered auth_oidc.yaml + secrets.yaml
 #   --calendar  ensure the "Heater schedules" local_calendar (calendar.heater_schedules)
 #
 # Apply action: YAML -> reload_all (hot); custom_components / includes / secret ->
@@ -15,7 +15,9 @@ set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DEPLOY_DIR/.." && pwd)"
 HA_SRC="$REPO_ROOT/homeassistant"
-AUTH_OIDC_VERSION="${AUTH_OIDC_VERSION:-v1.1.1}" # keep in sync with ha-dev/Dockerfile
+# Our hass-oidc-auth fork; keep both in sync with ha-dev/Dockerfile.
+AUTH_OIDC_REPO="${AUTH_OIDC_REPO:-jonscheiding/hass-oidc-auth}"
+AUTH_OIDC_VERSION="${AUTH_OIDC_VERSION:-v1.2.1-alpha1}"
 
 die() {
   echo "error: $*" >&2
@@ -65,11 +67,11 @@ ha_curl() {
     "${HA_URL%/}$2" ${3:+-d "$3"}
 }
 
-# Fetch the pinned auth_oidc release and overlay our patch — same as
-# ha-dev/Dockerfile, stdlib-only so it runs anywhere python3 is present.
+# Fetch the pinned auth_oidc release — same source as ha-dev/Dockerfile, so both
+# environments ship identical code. Stdlib-only, runs anywhere python3 is present.
 materialize_auth_oidc() {
   local dest="$1" url tmpzip
-  url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
+  url="https://github.com/${AUTH_OIDC_REPO}/releases/download/${AUTH_OIDC_VERSION}/hass-oidc-auth.zip"
   tmpzip="$(mktemp)"
   info "fetching auth_oidc ${AUTH_OIDC_VERSION}"
   python3 - "$url" "$tmpzip" <<'PY'
@@ -80,7 +82,6 @@ PY
   mkdir -p "$dest"
   python3 -m zipfile -e "$tmpzip" "$dest"
   rm -f "$tmpzip"
-  cp -R "$REPO_ROOT/homeassistant/patches/auth_oidc/." "$dest/"
 }
 
 # Preflight: fail clearly on a bad token/URL before doing anything.

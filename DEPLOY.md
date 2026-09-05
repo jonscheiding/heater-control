@@ -32,7 +32,7 @@ Portable container, configured entirely via env vars (see `packages/oidc-proxy/.
 1. **Signing key** (once): `pnpm --filter @heater-control/oidc-proxy gen-keys` → store as the `OIDC_JWKS` secret. Don't regenerate per deploy — it breaks HA's cached keys.
 2. **Register HA as the client**: set `HA_CLIENT_ID`/`HA_CLIENT_SECRET`, `HA_REDIRECT_URIS` to `auth_oidc`'s callback URL, `OIDC_ISSUER` to the proxy's public URL.
 3. **Deploy**: `docker build -f packages/oidc-proxy/Dockerfile -t sm-oidc-proxy .` (from repo root). Recommended host: Fly.io (`fly deploy`, scale-to-zero suits a login-only service).
-4. **Point HA at it**: set `OIDC_*` in `deploy/.env` and run `deploy/push.sh --oidc` (renders `auth_oidc.yaml`, ships the patched component, writes `sm_oidc_client_secret` to `secrets.yaml`). Add `auth_oidc: !include auth_oidc.yaml` to `configuration.yaml` and set CORS (the SPA origin) in the HA UI. See [`deploy/README.md`](deploy/README.md).
+4. **Point HA at it**: set `OIDC_*` in `deploy/.env` and run `deploy/push.sh --oidc` (renders `auth_oidc.yaml`, ships the pinned `auth_oidc` component from our fork, writes `sm_oidc_client_secret` to `secrets.yaml`). Add `auth_oidc: !include auth_oidc.yaml` to `configuration.yaml` and set CORS (the SPA origin) in the HA UI. See [`deploy/README.md`](deploy/README.md).
 5. **Guard against site drift**: run the live smoke tests periodically — `SM_TEST_USERNAME=… SM_TEST_PASSWORD=… pnpm --filter @heater-control/sm-client test:smoke` — wired into a scheduled CI job with repo secrets.
 
 ## 3b. Monitoring & alerts (Sentry)

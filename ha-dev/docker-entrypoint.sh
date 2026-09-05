@@ -15,7 +15,7 @@ SRC=/opt/provision
 echo "[entrypoint] provisioning $CONFIG"
 mkdir -p "$CONFIG/custom_components"
 
-# auth_oidc is baked (pinned + patched) at build time and the image is the source
+# auth_oidc is baked (pinned fork build) at build time and the image is the source
 # of truth (no HACS/runtime self-update), so ALWAYS refresh it. This way a rebuild
 # or version bump propagates even onto a persisted /config (dev bind mount or a
 # Fly volume) instead of leaving a stale copy behind.

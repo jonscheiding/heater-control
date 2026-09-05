@@ -8,10 +8,10 @@ so nothing is hardcoded.
 
 ## What's here
 
-- **`Dockerfile`** — extends the official HA image; at build time downloads
-  `auth_oidc` and applies `../homeassistant/patches/` to it, and bakes the
-  reference config into `/opt/provision`. Build context is the **repo root**
-  (so it can COPY from both `homeassistant/` and `ha-dev/`).
+- **`Dockerfile`** — extends the official HA image; at build time downloads the
+  pinned `auth_oidc` release from our fork (`AUTH_OIDC_VERSION`) and bakes the
+  reference config into `/opt/provision`. Build context is the **repo root** (so
+  it can COPY from both `homeassistant/` and `ha-dev/`).
 - **`docker-entrypoint.sh`** — the image ENTRYPOINT. Stages `/config` from
   `/opt/provision`: renders the env-driven includes (including the heater roster),
   stages packages, self-onboards (`HC_AUTO_SETUP=1`), then launches Home Assistant

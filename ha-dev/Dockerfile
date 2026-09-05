@@ -12,22 +12,22 @@
 
 FROM ghcr.io/home-assistant/home-assistant:stable
 
-# auth_oidc (hass-oidc-auth) is fetched from a tagged RELEASE at build time.
-# The release asset (what HACS installs) contains the compiled static/style.css;
-# the raw branch source only ships the Tailwind input.css, so the login page
-# would 404 on its stylesheet. Pinned to keep the patch below in sync.
-ARG AUTH_OIDC_VERSION="v1.1.1"
+# auth_oidc is fetched from a tagged RELEASE of our hass-oidc-auth fork at build
+# time — no HACS, no runtime download. The fork adds the two options this project
+# needs (features.disable_device_code_login, claims.extra); see
+# ../homeassistant/README.md. Use the release asset, not the tag source: it
+# carries the compiled static/style.css, while the source only ships the Tailwind
+# input.css, so the login pages would 404 on their stylesheet.
+ARG AUTH_OIDC_REPO="jonscheiding/hass-oidc-auth"
+ARG AUTH_OIDC_VERSION="v1.2.1-alpha1" # keep in sync with deploy/push.sh
 
-# Fetch auth_oidc and apply our local patch at build time — no HACS, no runtime
-# download/overlay. The release zip has the component files at its root, so it
-# extracts straight into the custom_component dir. Downloads use Python stdlib.
-COPY homeassistant/patches/auth_oidc /opt/provision/patch/auth_oidc
+# The release zip has the component files at its root, so it extracts straight
+# into the custom_component dir. Downloads use Python stdlib.
 RUN set -eux; \
     mkdir -p /opt/provision/custom_components/auth_oidc /tmp/dl; \
     get() { python -c "import sys,urllib.request as u; req=u.Request(sys.argv[1],headers={'User-Agent':'heater-control-build'}); open(sys.argv[2],'wb').write(u.urlopen(req).read())" "$1" "$2"; }; \
-    get "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/${AUTH_OIDC_VERSION}/hass-oidc-auth.zip" /tmp/dl/auth_oidc.zip; \
+    get "https://github.com/${AUTH_OIDC_REPO}/releases/download/${AUTH_OIDC_VERSION}/hass-oidc-auth.zip" /tmp/dl/auth_oidc.zip; \
     python -m zipfile -e /tmp/dl/auth_oidc.zip /opt/provision/custom_components/auth_oidc; \
-    cp -r /opt/provision/patch/auth_oidc/. /opt/provision/custom_components/auth_oidc/; \
     rm -rf /tmp/dl
 
 # Reference config (baked; staged into /config at start).
