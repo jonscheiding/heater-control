@@ -24,9 +24,8 @@ export interface HeaterSchedule {
   entityId: string;
   source: ScheduleSource;
   username: string | null;
-  userId: string | null;
   userEmail: string | null;
-  /** OIDC `sub` of the creator; only set on events this app created. */
+  /** The pilot's ScheduleMaster user id (the OIDC `sub`). */
   userSub: string | null;
   nNumber: string | null;
   aircraftType: string | null;
@@ -44,12 +43,12 @@ interface EventPayload {
   entity_id?: string;
   source?: string;
   username?: string | null;
-  user_id?: string | null;
   user_email?: string | null;
   /**
-   * OIDC `sub` — the creator's ScheduleMaster userid, recorded for bookkeeping.
-   * Only on events this app creates; ScheduleMaster's own events identify the
-   * booking's owner through `user_id`.
+   * The pilot's ScheduleMaster user id, written by both writers: from the OIDC
+   * `sub` claim on events this app creates, and from the reservation's pilot on
+   * ScheduleMaster ones. Same id namespace either way, so it's what identifies
+   * a pilot across the two sources.
    */
   user_sub?: string | null;
   n_number?: string | null;
@@ -160,7 +159,6 @@ async function listFromCalendar(
         entityId,
         source,
         username: payload?.username ?? null,
-        userId: payload?.user_id ?? null,
         userEmail: payload?.user_email ?? null,
         userSub: payload?.user_sub ?? null,
         nNumber: payload?.n_number ?? null,
@@ -202,7 +200,6 @@ export interface CreateScheduleInput {
   targetName: string;
   startIso: string;
   username: string;
-  userId: string | null;
   nNumber: string | null;
   aircraftType: string | null;
 }
@@ -222,7 +219,6 @@ export async function createSchedule(
     entity_id: input.targetEntityId,
     source: "local",
     username: input.username,
-    user_id: input.userId,
     user_email: claims.email,
     user_sub: claims.sub,
     n_number: input.nNumber,

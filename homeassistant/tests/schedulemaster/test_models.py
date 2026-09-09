@@ -18,7 +18,11 @@ ROW = {
     "sch_end": "2026-07-29T21:00:00",
     "destination": "Cross Country:Chicago",
     "N_NO": "628FN",
-    "made_by_user": 119421,
+    # The pilot and the person who entered the booking are different accounts
+    # here (a club admin booked it), which is the case that matters: the payload
+    # identifies the pilot.
+    "user_id": 119421,
+    "made_by_user": 34641,
     "lastname": "Murry",
     "firstname": "Steven",
     "email": "stevenjmurry@gmail.com",
@@ -36,7 +40,8 @@ def test_parse_valid_utc():
     assert res.pilot_name == "Steven Murry"
     assert res.pilot_email == "stevenjmurry@gmail.com"
     assert res.destination == "Cross Country:Chicago"
-    assert res.user_id == "119421"
+    # The pilot's id, not made_by_user.
+    assert res.pilot_user_id == "119421"
 
 
 def test_parse_localizes_wall_time_to_tz():

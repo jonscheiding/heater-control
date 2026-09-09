@@ -23,7 +23,7 @@ def _res(key="k1", n="N123AB", start=FLIGHT, maint=False):
         pilot_last="Aviator",
         pilot_email="amy@example.com",
         destination="KJYO",
-        user_id="42",
+        pilot_user_id="42",
         maint=maint,
     )
 
@@ -55,7 +55,7 @@ def test_project_maps_and_applies_lead():
     assert ev.flight_end == FLIGHT + timedelta(hours=2)
     assert ev.uid == "sm-k1"
     assert ev.username == "Amy Aviator"
-    assert ev.user_id == "42"
+    assert ev.user_sub == "42"
     assert ev.user_email == "amy@example.com"
     assert ev.n_number == "N123AB"
     assert ev.aircraft_type == "C172"

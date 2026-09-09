@@ -19,7 +19,12 @@ class Reservation:
     pilot_email: str
     destination: str
     maint: bool
-    user_id: str | None  # made_by_user
+    # ScheduleMaster's numeric id for the PILOT — the reservation's `user_id`,
+    # not its `made_by_user` (whoever entered the booking, often a maintenance
+    # or admin account booking on someone's behalf; they differ on ~1 in 5
+    # reservations). This is the same id namespace as the `sub` claim the OIDC
+    # proxy issues, so it's what ties a booking to a signed-in pilot.
+    pilot_user_id: str | None
     raw: dict = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -71,7 +76,7 @@ def parse_reservation(raw: dict, tz: tzinfo) -> Reservation | None:
         pilot_last=str(raw.get("lastname", "")).strip(),
         pilot_email=str(raw.get("email", "")).strip(),
         destination=str(raw.get("destination", "")).strip(),
-        user_id=str(raw.get("made_by_user") or "").strip() or None,
+        pilot_user_id=str(raw.get("user_id") or "").strip() or None,
         maint=raw.get("maint"),
         raw=raw,
     )

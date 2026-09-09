@@ -17,7 +17,6 @@ const INPUT: CreateScheduleInput = {
   targetName: "Heater 1",
   startIso: "2026-08-12T19:30:00.000Z",
   username: "Jon",
-  userId: "ha-user-abc123",
   nNumber: "N628FN",
   aircraftType: "C182",
 };
@@ -75,7 +74,6 @@ describe("createSchedule", () => {
       entity_id: "switch.heater_1",
       source: "local",
       username: "Jon",
-      user_id: "ha-user-abc123",
       user_email: "jon@example.com",
       user_sub: "133096",
       n_number: "N628FN",

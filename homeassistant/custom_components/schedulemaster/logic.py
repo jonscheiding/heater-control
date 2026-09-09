@@ -58,7 +58,7 @@ class PreheatEvent:
     key: str
     entity_id: str  # heater to turn on
     username: str | None  # pilot name
-    user_id: str | None
+    user_sub: str | None  # pilot's ScheduleMaster user id (the OIDC `sub`)
     user_email: str | None
     n_number: str | None
     aircraft_type: str | None
@@ -104,7 +104,7 @@ def project_events(
                 key=res.key,
                 entity_id=ref.entity_id,
                 username=res.pilot_name or None,
-                user_id=res.user_id,
+                user_sub=res.pilot_user_id,
                 user_email=res.pilot_email or None,
                 n_number=res.n_number or None,
                 aircraft_type=ref.aircraft_type,

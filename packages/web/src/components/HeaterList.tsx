@@ -24,10 +24,9 @@ interface Props {
   connection: Connection;
   entities: HassEntities;
   username: string;
-  userId: string | null;
 }
 
-export function HeaterList({ connection, entities, username, userId }: Props) {
+export function HeaterList({ connection, entities, username }: Props) {
   const now = useNow(1000);
   const heaters = getHeaters(entities);
   const weatherEntity = findWeatherEntity(entities);
@@ -131,7 +130,6 @@ export function HeaterList({ connection, entities, username, userId }: Props) {
                   targetName: name,
                   startIso: start.toISOString(),
                   username,
-                  userId,
                   nNumber,
                   aircraftType,
                 });
@@ -164,7 +162,6 @@ export function HeaterList({ connection, entities, username, userId }: Props) {
               targetName: dialogHeater.name,
               startIso,
               username,
-              userId,
               nNumber: dialogHeater.nNumber,
               aircraftType: dialogHeater.aircraftType,
             },

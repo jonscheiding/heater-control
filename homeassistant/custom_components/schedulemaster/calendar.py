@@ -43,7 +43,7 @@ def _to_event(ev: PreheatEvent) -> CalendarEvent:
             "entity_id": ev.entity_id,
             "source": SOURCE,
             "username": ev.username,
-            "user_id": ev.user_id,
+            "user_sub": ev.user_sub,
             "user_email": ev.user_email,
             "n_number": ev.n_number,
             "aircraft_type": ev.aircraft_type,

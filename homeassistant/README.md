@@ -29,15 +29,21 @@ demo.
 - **Calendar event schema** — both calendars (`calendar.heater_schedules` and
   `calendar.schedulemaster`) use the same shape: the event **summary** is a human
   label (`"Name - Tail"`) for the HA calendar UI, and the **description** is a JSON
-  payload — `{entity_id, source, username, user_id, user_email, n_number,
-aircraft_type, comment}`, plus `user_sub` on SPA-created events. Every writer
-  emits one, so both readers require it: the turn-on automation takes `entity_id`
-  from it (an event without a usable payload turns nothing on and logs a
-  warning), and the SPA reads the rest. On events the SPA creates, `user_email`
-  and `user_sub` come from the signed-in user's OIDC claims (see "OIDC login") —
-  the email for notifications later, the sub (the pilot's ScheduleMaster userid)
-  for bookkeeping. Both are absent for a Home Assistant login, which carries no
-  claims.
+  payload — `{entity_id, source, username, user_sub, user_email, n_number,
+aircraft_type, comment}`. Every writer emits one, so both readers require it: the
+  turn-on automation takes `entity_id` from it (an event without a usable payload
+  turns nothing on and logs a warning), and the SPA reads the rest.
+- **Who the event is for** — `user_sub` is the pilot's ScheduleMaster user id and
+  `user_email` their email, one pair of fields regardless of source. The SPA
+  fills both from the signed-in user's OIDC claims (see "OIDC login"); the
+  ScheduleMaster integration fills them from the reservation's pilot. Both are
+  the same id namespace, so `user_sub` is what matches a booking to a signed-in
+  pilot — and it's the email that later notification work will address. An event
+  the SPA creates for a user who signed in through Home Assistant's own auth
+  provider has neither, since claims only exist on an OIDC credential.
+  Note the reservation field: the pilot is `user_id`, **not** `made_by_user`
+  (whoever entered the booking — often an admin or maintenance account acting for
+  someone else; the two differ on roughly one reservation in five).
 - `packages/` — `scheduling.yaml` (calendar-triggered turn-on), plus the Fly-only
   keepalive rendered at container start. Enabled via
   `homeassistant: packages: !include_dir_named packages` in `configuration.yaml`.
