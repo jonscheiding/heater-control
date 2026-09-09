@@ -43,4 +43,18 @@ def test_live_token_and_schlist():
             # We can't assert on specific bookings, only that the shape holds.
             assert isinstance(reservations, list)
 
+            # Pilot email coverage. Not an assertion — a club week can legitimately
+            # have no bookings, and a blank address on one is the feed's business,
+            # not a regression. But "your preheat is scheduled" has nowhere to go
+            # without it, so the weekly run reports the rate.
+            if reservations:
+                with_email = [r for r in reservations if r.pilot_email]
+                print(
+                    f"\npilot email coverage: {len(with_email)}/{len(reservations)}"
+                    " reservation(s) carry an address"
+                )
+                for res in reservations:
+                    if not res.pilot_email:
+                        print(f"  no email: {res.key} {res.n_number} {res.pilot_name}")
+
     asyncio.run(run())

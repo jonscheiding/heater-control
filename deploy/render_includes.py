@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Render the prod HAOS box's auth_oidc.yaml include from deploy/.env.
+"""Render the prod HAOS box's YAML includes from deploy/.env.
 
-Called by push.sh --oidc into a staging dir (HA_CONFIG_DIR). Emits YAML text
-directly (stdlib only, no PyYAML) so the ``!secret`` tag survives verbatim. The
-client secret is a ``!secret`` reference; push.sh writes its value to the box's
-secrets.yaml. HTTP/CORS settings live in the HA UI, not here.
+Called by push.sh --oidc / --notify into a staging dir (HA_CONFIG_DIR); it
+writes every include and push.sh ships only the ones its flags asked for. Emits
+YAML text directly (stdlib only, no PyYAML) so the ``!secret`` tag survives
+verbatim — the OIDC client secret and the mail API key are both ``!secret``
+references whose values push.sh writes to the box's secrets.yaml. HTTP/CORS
+settings live in the HA UI, not here.
 """
 import os
 
 OUT = os.environ["HA_CONFIG_DIR"]
 SECRET_KEY = "sm_oidc_client_secret"
+NOTIFY_SECRET_KEY = "heater_notify_api_key"
 
 
 def _bool(name):
@@ -55,10 +58,36 @@ def render_auth_oidc():
     )
 
 
+def render_heater_notify():
+    """heater_notify block. The api_key is always a !secret reference (push.sh
+    upserts the value), so the include itself carries nothing sensitive and can
+    be read on the box. Optional settings are emitted only when set in .env; the
+    component's own defaults cover the rest.
+
+    HN_REDIRECT_TO is the safety valve — while it's set, every message goes
+    there instead of to a pilot."""
+    lines = [f"api_key: !secret {NOTIFY_SECRET_KEY}"]
+    for env, key in (
+        ("HN_API_URL", "api_url"),
+        ("HN_FROM", "from"),
+        ("HN_REPLY_TO", "reply_to"),
+        ("HN_REDIRECT_TO", "redirect_to"),
+        ("HN_APP_URL", "app_url"),
+    ):
+        val = os.environ.get(env, "").strip()
+        if val:
+            lines.append(f"{key}: {_q(val)}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
-    with open(os.path.join(OUT, "auth_oidc.yaml"), "w") as f:
-        f.write(render_auth_oidc())
-    print("[render] wrote auth_oidc.yaml")
+    for name, render in (
+        ("auth_oidc.yaml", render_auth_oidc),
+        ("heater_notify.yaml", render_heater_notify),
+    ):
+        with open(os.path.join(OUT, name), "w") as f:
+            f.write(render())
+        print(f"[render] wrote {name}")
 
 
 if __name__ == "__main__":

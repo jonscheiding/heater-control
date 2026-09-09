@@ -118,6 +118,39 @@ def project_events(
     return events
 
 
+def plan_notifications(
+    events: Iterable[PreheatEvent],
+    notified: set[str],
+    *,
+    primed: bool,
+    now: datetime,
+) -> tuple[list[PreheatEvent], set[str]]:
+    """Pick the events worth emailing about, and the seen-set to persist.
+
+    One email per reservation, ever: a booking is "new" the first time it shows
+    up as a preheat event, and never again. Because identity is the durable
+    ``orig_key``, that survives a restart, a re-poll, and a date change.
+
+    ``primed`` is False only on the very first run against a fresh store, where
+    every booking in the lookahead window would otherwise look new — that would
+    mail every pilot at once the moment this ships. So the first run records
+    what it sees and sends nothing.
+
+    An event whose preheat has already started is recorded but not emailed: a
+    "your preheat is scheduled" for a time in the past is noise, and the failure
+    notifications already cover a preheat in progress.
+    """
+    keys = {event.key for event in events}
+    if not primed:
+        return [], notified | keys
+    to_notify = [
+        event
+        for event in events
+        if event.key not in notified and event.start > now
+    ]
+    return to_notify, notified | keys
+
+
 def make_forecast_lookup(
     points: list[tuple[datetime, float]],
     max_gap: timedelta,

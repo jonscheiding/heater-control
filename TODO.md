@@ -18,4 +18,8 @@
 
 - [x] Temp sensor support
 - [x] Schedule Master support
-  - [ ] Email pilots when a preheat is scheduled (deferred; seam left in the coordinator/store)
+  - [x] Email pilots when a preheat is scheduled
+- [x] Email pilots when a scheduled heater fails to start (unreachable, no
+      response, or drawing no power)
+  - [ ] Roll out: verify SPF/DKIM on the sending domain, watch a real evening
+        redirected to one address, then clear `HN_REDIRECT_TO`

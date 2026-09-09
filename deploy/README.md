@@ -53,9 +53,12 @@ Done by hand on a fresh box; `deploy/` handles everything after:
    _Allowed CORS origins_ (else the SPA's cross-origin API calls fail), and set
    reverse-proxy trust (`use_x_forwarded_for` + trusted proxies) if HA sits behind
    one. Saving restarts HA and asks you to confirm within 5 min.
-3. Add the auth_oidc include to `configuration.yaml`: `auth_oidc: !include auth_oidc.yaml`.
+3. Add the includes to `configuration.yaml`: `auth_oidc: !include auth_oidc.yaml`
+   and — once you're ready to email pilots —
+   `heater_notify: !include heater_notify.yaml`.
 4. `deploy/push.sh --oidc` (auth_oidc component + config + secret), then
-   `deploy/push.sh --calendar` (the scheduling calendar). Both idempotent.
+   `deploy/push.sh --calendar` (the scheduling calendar), then
+   `deploy/push.sh --notify` (the mail config + API key). All idempotent.
 
 ## Add a heater
 
@@ -122,6 +125,36 @@ auth_oidc: !include auth_oidc.yaml
 ```
 
 (HTTP/CORS is not shipped here — see the manual checklist below.)
+
+### Pilot email (`--notify`)
+
+```bash
+deploy/push.sh --notify      # mail config + API key
+```
+
+Run this at setup, or to rotate the key / change the redirect. It:
+
+- renders `heater_notify.yaml` from `.env` (`HN_*`) and ships it,
+- upserts `heater_notify_api_key` into the box's `secrets.yaml`
+  (`heater_notify.yaml` references it via `!secret`), preserving your others,
+- restarts (both need it).
+
+The component itself ships with the ordinary `custom_components/` sync, so a
+plain `push.sh` is enough after the first time.
+
+**One-time by hand:** add the include line to the box's `configuration.yaml`:
+
+```yaml
+heater_notify: !include heater_notify.yaml
+```
+
+**Before the first run**, the sending domain needs SPF + DKIM + DMARC or the
+mail is spam-filed. Keep `HN_REDIRECT_TO` set until you've watched a real
+evening's bookings arrive at your own address — while it's set, every message
+goes there instead of to a pilot, with the intended recipient in the subject.
+`push.sh --notify` warns when it's unset. Leaving `HN_API_KEY` out entirely puts
+the component in log-only mode: messages are written to the HA log and never
+sent.
 
 ### The calendar (`--calendar`)
 

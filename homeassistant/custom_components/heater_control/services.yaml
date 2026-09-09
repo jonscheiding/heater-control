@@ -1,0 +1,36 @@
+activate_scheduled:
+  name: Activate a scheduled preheat
+  description: >-
+    Turn a heater on for a calendar event, and watch that it actually starts
+    heating. Unlike homeassistant.turn_on this carries who the preheat is for,
+    so the pilot can be emailed if the heater can't be reached, never responds,
+    or draws no power.
+  fields:
+    entity_id:
+      name: Heater
+      description: The heater entity from this integration (not the raw switch).
+      required: true
+      selector:
+        entity:
+          integration: heater_control
+          domain: switch
+    user_email:
+      name: Pilot email
+      description: >-
+        Who to tell if it fails. Blank is valid — nothing is sent, and a warning
+        is logged instead.
+      required: false
+      selector:
+        text:
+    uid:
+      name: Event uid
+      description: The calendar event's uid, for the log trail.
+      required: false
+      selector:
+        text:
+    source:
+      name: Source
+      description: Which calendar the event came from (schedulemaster, app).
+      required: false
+      selector:
+        text:

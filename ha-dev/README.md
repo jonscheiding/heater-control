@@ -40,6 +40,20 @@ so nothing is hardcoded.
 | `HEATERS_JSON`                                  | roster the demo heaters are imported from     | `heaters.demo.json`    | `heaters.demo.json` |
 | `HC_AUTO_SETUP`                                 | self-onboard + create calendar on boot        | `1`                    | `1`                 |
 | `HC_KEEPALIVE_URL`                              | self-ping URL so timers outlive Fly auto_stop | unset                  | public HA URL       |
+| `HN_API_KEY`                                    | mail provider key; unset ⇒ log-only mode      | unset                  | unset               |
+| `HN_FROM` / `HN_REPLY_TO`                       | sending identity                              | unset                  | unset               |
+| `HN_REDIRECT_TO`                                | send every message here instead of the pilot  | unset                  | unset               |
+| `HN_APP_URL`                                    | SPA link in message bodies                    | `localhost:5173`       | unset               |
+| `HC_ACK_AFTER` / `HC_POWER_CHECK_AFTER`         | failure-watch grace periods, seconds          | unset (2 min / 10 min) | unset               |
+| `HC_POWER_FLOOR_W`                              | watts under which a heater reads as unplugged | unset (50 W)           | unset               |
+
+**Mail is off by default here.** With no `HN_API_KEY` the `heater_notify`
+component renders every message into the HA log and calls no provider, so
+neither dev nor the demo can email a real pilot. To exercise real delivery, set
+`HN_API_KEY` **and** `HN_REDIRECT_TO` together. Shortening `HC_ACK_AFTER` /
+`HC_POWER_CHECK_AFTER` (e.g. `30` and `60`) is the quick way to watch a failure
+notification happen — those are baked into the rendered include, so they need
+`docker compose up --build`, not just a restart.
 
 ### HTTP settings (CORS + proxy trust) — requires a 2026.8+ base image
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Render env-driven Home Assistant config at container start.
 
-Writes ``<config>/auth_oidc.yaml``, ``<config>/schedulemaster.yaml`` and
-``<config>/heater_control.yaml`` from environment variables so one image serves
-both local dev (host proxy over http) and the Fly demo (proxy over https)
-without hardcoding the OIDC issuer, the ScheduleMaster account, or the demo
-heaters. ``configuration.yaml`` pulls those in via ``!include``.
+Writes ``<config>/auth_oidc.yaml``, ``<config>/schedulemaster.yaml``,
+``<config>/heater_control.yaml`` and ``<config>/heater_notify.yaml`` from
+environment variables so one image serves both local dev (host proxy over http)
+and the Fly demo (proxy over https) without hardcoding the OIDC issuer, the
+ScheduleMaster account, the demo heaters, or the mail provider.
+``configuration.yaml`` pulls those in via ``!include``.
 The HTTP settings (CORS + reverse-proxy trust) are no longer YAML at all — they
 are seeded straight into ``<config>/.storage/http`` (see ``render_http``). Also
 renders the Fly-only keepalive package into ``<config>/packages/`` when
@@ -131,6 +132,28 @@ def render_schedulemaster():
     return conf
 
 
+def render_heater_notify():
+    """heater_notify block — pilot email.
+
+    Always written (so the `!include` resolves), but HN_API_KEY is deliberately
+    unset by default: with no key the component logs every message instead of
+    sending it, so neither local dev nor the Fly demo can mail a real pilot. Set
+    HN_API_KEY *and* HN_REDIRECT_TO together to exercise real delivery."""
+    conf = {}
+    for env, key in (
+        ("HN_API_KEY", "api_key"),
+        ("HN_API_URL", "api_url"),
+        ("HN_FROM", "from"),
+        ("HN_REPLY_TO", "reply_to"),
+        ("HN_REDIRECT_TO", "redirect_to"),
+        ("HN_APP_URL", "app_url"),
+    ):
+        val = os.environ.get(env, "").strip()
+        if val:
+            conf[key] = val
+    return conf
+
+
 def render_heater_control():
     """heater_control block — the demo/dev heater roster.
 
@@ -167,7 +190,19 @@ def render_heater_control():
                 heater[dest] = entry[src]
         heaters.append(heater)
     # Always write the key, even empty, so the `!include` resolves.
-    return {"heaters": heaters}
+    conf = {"heaters": heaters}
+    # Failure-watch tuning. Unset by default (the component's own defaults are
+    # the prod values); shorten them to watch a failure email happen without
+    # waiting ten minutes for the power check.
+    for env, key, cast in (
+        ("HC_ACK_AFTER", "ack_after", int),
+        ("HC_POWER_CHECK_AFTER", "power_check_after", int),
+        ("HC_POWER_FLOOR_W", "power_floor_w", float),
+    ):
+        val = os.environ.get(env, "").strip()
+        if val:
+            conf[key] = cast(val)
+    return conf
 
 
 def render_keepalive(url):
@@ -306,6 +341,7 @@ def main():
     _write("auth_oidc.yaml", render_auth_oidc())
     _write("schedulemaster.yaml", render_schedulemaster())
     _write("heater_control.yaml", render_heater_control())
+    _write("heater_notify.yaml", render_heater_notify())
     write_http_storage(render_http())
 
     # http.yaml predates the move to .storage/http; drop a copy left on a

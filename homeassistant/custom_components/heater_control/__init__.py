@@ -17,13 +17,17 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.const import ATTR_ENTITY_ID, Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 import voluptuous as vol
 
 from .const import (
+    ATTR_SOURCE,
+    ATTR_UID,
+    ATTR_USER_EMAIL,
+    CONF_ACK_AFTER,
     CONF_AIRCRAFT_TYPE,
     CONF_AUTO_OFF,
     CONF_HEATERS,
@@ -32,15 +36,18 @@ from .const import (
     CONF_N_NUMBER,
     CONF_NAME,
     CONF_NODE_STATUS_ENTITY,
+    CONF_POWER_CHECK_AFTER,
     CONF_POWER_ENTITY,
+    CONF_POWER_FLOOR_W,
     CONF_SOURCE_ENTITY,
     CONF_VIRTUAL_WATTS,
     DOMAIN,
     LOGGER,
+    SERVICE_ACTIVATE_SCHEDULED,
 )
 from .controller import HeaterController
 from .logic import import_unique_id, normalize_heater, plan_import
-from .store import AutoOffStore
+from .store import HeaterStore
 
 PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.NUMBER]
 
@@ -71,7 +78,13 @@ CONFIG_SCHEMA = vol.Schema(
                 {
                     vol.Optional(CONF_HEATERS, default=list): vol.All(
                         cv.ensure_list, [HEATER_SCHEMA]
-                    )
+                    ),
+                    # Failure-watch tuning. Absent everywhere but dev/demo — the
+                    # prod box has no heater_control include at all and runs on
+                    # the defaults in const.py.
+                    vol.Optional(CONF_ACK_AFTER): cv.positive_int,
+                    vol.Optional(CONF_POWER_CHECK_AFTER): cv.positive_int,
+                    vol.Optional(CONF_POWER_FLOOR_W): vol.Coerce(float),
                 }
             ),
         )
@@ -79,14 +92,73 @@ CONFIG_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+WATCH_KEYS = (CONF_ACK_AFTER, CONF_POWER_CHECK_AFTER, CONF_POWER_FLOOR_W)
+
+ACTIVATE_SCHEDULED_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        # All optional: an SPA schedule made by someone who signed in with HA's
+        # own auth provider carries no claims, so it has no address to fail to.
+        vol.Optional(ATTR_USER_EMAIL): vol.Any(None, cv.string),
+        vol.Optional(ATTR_UID): vol.Any(None, cv.string),
+        vol.Optional(ATTR_SOURCE): vol.Any(None, cv.string),
+    }
+)
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Import declaratively-configured heaters (dev/demo only)."""
-    conf = config.get(DOMAIN)
-    if conf is None:
-        return True
-    hass.async_create_task(_async_import_heaters(hass, conf[CONF_HEATERS]))
+    """Register the scheduled-activation service and import YAML heaters.
+
+    Runs whether or not the domain appears in configuration.yaml — on the prod
+    box heaters are config entries and there is no YAML block, but the service
+    still has to exist for the calendar automation to call.
+    """
+    conf = config.get(DOMAIN) or {}
+    data = hass.data.setdefault(DOMAIN, {"entries": {}})
+    data["watch_settings"] = {k: conf[k] for k in WATCH_KEYS if k in conf}
+    _async_register_services(hass)
+    heaters = conf.get(CONF_HEATERS)
+    if heaters:
+        hass.async_create_task(_async_import_heaters(hass, heaters))
     return True
+
+
+def _async_register_services(hass: HomeAssistant) -> None:
+    async def _handle_activate_scheduled(call: ServiceCall) -> None:
+        entity_id = call.data[ATTR_ENTITY_ID]
+        controller = _controller_for(hass, entity_id)
+        if controller is None:
+            LOGGER.warning(
+                "%s: %s is not a heater from this integration; nothing activated",
+                SERVICE_ACTIVATE_SCHEDULED,
+                entity_id,
+            )
+            return
+        await controller.async_activate_scheduled(
+            email=call.data.get(ATTR_USER_EMAIL),
+            uid=call.data.get(ATTR_UID),
+            source=call.data.get(ATTR_SOURCE),
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ACTIVATE_SCHEDULED,
+        _handle_activate_scheduled,
+        schema=ACTIVATE_SCHEDULED_SCHEMA,
+    )
+
+
+def _controller_for(hass: HomeAssistant, entity_id: str) -> HeaterController | None:
+    """The controller behind a heater entity, via the registry.
+
+    Looked up rather than tracked: entity ids are renameable by design (the SPA
+    selects on the `heater` attribute, never on the id), so the registry is the
+    only thing that reliably maps one back to its config entry.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or entry.platform != DOMAIN or entry.config_entry_id is None:
+        return None
+    return hass.data.get(DOMAIN, {}).get("entries", {}).get(entry.config_entry_id)
 
 
 async def _async_import_heaters(
@@ -131,11 +203,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if "store" not in data:
         # Assigned before the first await so concurrent entry setups share one
         # store rather than racing to create two.
-        data["store"] = AutoOffStore(hass)
+        data["store"] = HeaterStore(hass)
         data["store_loaded"] = hass.async_create_task(data["store"].async_load())
     await data["store_loaded"]
 
-    controller = HeaterController(hass, entry, data["store"])
+    controller = HeaterController(
+        hass, entry, data["store"], data.get("watch_settings")
+    )
     data["entries"][entry.entry_id] = controller
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -182,7 +256,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Forget a deleted heater's auto-off deadline."""
-    store: AutoOffStore | None = hass.data.get(DOMAIN, {}).get("store")
+    """Forget a deleted heater's auto-off deadline and pending watch."""
+    store: HeaterStore | None = hass.data.get(DOMAIN, {}).get("store")
     if store is not None:
         store.remove(entry.entry_id)

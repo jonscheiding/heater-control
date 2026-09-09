@@ -12,21 +12,33 @@ automation:
         entity_id: calendar.schedulemaster
     action:
       # The event description is a JSON payload; the target heater is its
-      # entity_id. Anything else (no description, or one written by hand in the
-      # HA calendar UI) yields an empty target, which the warning below reports.
+      # entity_id, and the rest says who the preheat is for. Anything else (no
+      # description, or one written by hand in the HA calendar UI) yields an
+      # empty target, which the warning below reports.
       #
-      # This has to stay ONE template. HA runs every rendered template through
-      # literal_eval and keeps the native type when it parses, and our JSON
-      # description is also a valid Python literal whenever it happens to carry
-      # no null/true/false — so holding it in its own `desc` variable hands the
-      # next template a dict, and `desc.startswith(...)` dies with
-      # "'...template.Wrapper object' has no attribute 'startswith'". Reading the
-      # raw trigger value inside a single template keeps it a string throughout.
+      # Each field has to be read in ITS OWN SINGLE template. HA runs every
+      # rendered template through literal_eval and keeps the native type when it
+      # parses, and our JSON description is also a valid Python literal whenever
+      # it happens to carry no null/true/false — so holding it in a shared `desc`
+      # variable hands the next template a dict, and `desc.startswith(...)` dies
+      # with "'...template.Wrapper object' has no attribute 'startswith'".
+      # Reading the raw trigger value inside each template keeps it a string
+      # throughout. Hence the repetition; it is load-bearing.
       - variables:
           target_entity: >-
             {%- set desc = (trigger.calendar_event.description or '') | trim -%}
             {%- if desc.startswith('{') -%}
             {{ (desc | from_json).get('entity_id', '') or '' }}
+            {%- endif -%}
+          pilot_email: >-
+            {%- set desc = (trigger.calendar_event.description or '') | trim -%}
+            {%- if desc.startswith('{') -%}
+            {{ (desc | from_json).get('user_email', '') or '' }}
+            {%- endif -%}
+          event_source: >-
+            {%- set desc = (trigger.calendar_event.description or '') | trim -%}
+            {%- if desc.startswith('{') -%}
+            {{ (desc | from_json).get('source', '') or '' }}
             {%- endif -%}
       # The target is baked into the event when the schedule is created, so a
       # rename between then and now leaves it pointing at nothing. turn_on fails
@@ -56,6 +68,13 @@ automation:
                     unknown entity {{ target_entity }}; not turning anything on.
                     The schedule probably predates a heater rename.
         default:
-          - service: homeassistant.turn_on
-            target:
+          # Not homeassistant.turn_on: this service carries WHO the preheat is
+          # for, so heater_control can email them if the heater turns out to be
+          # unreachable, unresponsive, or drawing no power. It commands the
+          # heater exactly as turn_on did.
+          - service: heater_control.activate_scheduled
+            data:
               entity_id: "{{ target_entity }}"
+              user_email: "{{ pilot_email }}"
+              source: "{{ event_source }}"
+              uid: "{{ trigger.calendar_event.uid | default('', true) }}"

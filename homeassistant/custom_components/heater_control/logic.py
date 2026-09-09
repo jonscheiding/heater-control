@@ -320,7 +320,142 @@ def on_duration_changed(
     return Decision(AutoOff(prev.turned_on_at, deadline))
 
 
+# --- watching a scheduled activation -----------------------------------------
+
+
+@dataclass(frozen=True)
+class Watch:
+    """A scheduled turn-on somebody is waiting on, and how it's going.
+
+    Only exists between a calendar activation and its verdict. ``acked`` is
+    sticky: once the switch has reported ``on`` we never accuse it of ignoring
+    the command, however it looks later.
+    """
+
+    started_at: datetime | None = None
+    email: str | None = None
+    uid: str | None = None
+    acked: bool = False
+
+
+NO_WATCH = Watch()
+
+
+@dataclass(frozen=True)
+class WatchDecision:
+    """The new watch state, plus a failure to report if one just became true.
+
+    ``reason`` is raised exactly once — the state that comes back with it is
+    always cleared, so a heater can't generate a second email about the same
+    activation.
+    """
+
+    state: Watch
+    reason: str | None = None
+
+
+def on_activation(
+    *,
+    reachable: bool,
+    now: datetime,
+    email: str | None,
+    uid: str | None,
+    unreachable_reason: str,
+) -> WatchDecision:
+    """Start watching a scheduled turn-on — or fail it immediately.
+
+    An unreachable heater is reported before we command it: the command would
+    go nowhere, and the pilot's useful window for finding another airplane is
+    now, not in ten minutes.
+    """
+    if not reachable:
+        return WatchDecision(NO_WATCH, unreachable_reason)
+    return WatchDecision(Watch(started_at=now, email=email, uid=uid))
+
+
+def on_watch_tick(
+    prev: Watch,
+    *,
+    source_state: object,
+    power_w: float | None,
+    now: datetime,
+    ack_after_s: int,
+    power_after_s: int,
+    power_floor_w: float,
+    stale_after_s: int,
+    no_ack_reason: str,
+    no_power_reason: str,
+) -> WatchDecision:
+    """Re-check a watched activation. Runs on the same tick as auto-off.
+
+    Deliberately silent about the ordinary ways a preheat ends: switched off
+    early, switched off by auto-off, or simply fine. Only the three failures
+    say anything, and each ends the watch.
+    """
+    if prev.started_at is None:
+        return WatchDecision(prev)
+
+    elapsed = (now - prev.started_at).total_seconds()
+    if elapsed >= stale_after_s:
+        # Persisted across a restart (or a suspended machine) and now far too
+        # old to be worth an email about.
+        return WatchDecision(NO_WATCH)
+
+    is_on = mirror_is_on(source_state)
+
+    if not prev.acked:
+        if is_on:
+            prev = replace(prev, acked=True)
+        elif elapsed >= ack_after_s:
+            return WatchDecision(NO_WATCH, no_ack_reason)
+        else:
+            # Still within the grace period, or unreadable and might yet answer.
+            return WatchDecision(prev)
+
+    if is_on is False:
+        # Turned off again — by auto-off, the app, or someone at the plug.
+        return WatchDecision(NO_WATCH)
+    if elapsed < power_after_s:
+        return WatchDecision(prev)
+    # No reading (no power sensor, or the sensor itself is out) can't prove
+    # anything, so it ends the watch quietly rather than crying wolf.
+    if power_w is not None and power_w < power_floor_w:
+        return WatchDecision(NO_WATCH, no_power_reason)
+    return WatchDecision(NO_WATCH)
+
+
 # --- persistence codec ------------------------------------------------------
+
+
+def dump_watch(state: Watch) -> dict[str, Any] | None:
+    """JSON-safe form for .storage; None when there's nothing to remember."""
+    if state.started_at is None:
+        return None
+    return {
+        "started_at": state.started_at.isoformat(),
+        "email": state.email,
+        "uid": state.uid,
+        "acked": state.acked,
+    }
+
+
+def load_watch(data: Mapping[str, Any] | None) -> Watch:
+    """Read back a stored watch, tolerating anything unparseable."""
+    if not data:
+        return NO_WATCH
+    started_at = data.get("started_at")
+    try:
+        parsed = datetime.fromisoformat(started_at) if isinstance(started_at, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None:
+        return NO_WATCH
+    return Watch(
+        started_at=parsed,
+        email=data.get("email"),
+        uid=data.get("uid"),
+        acked=bool(data.get("acked")),
+    )
 
 
 def dump_auto_off(state: AutoOff) -> dict[str, str | None]:

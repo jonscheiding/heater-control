@@ -390,3 +390,149 @@ def test_auto_off_at_carries_an_explicit_offset():
         source_entity=None,
     )
     assert attrs["auto_off_at"].endswith("+00:00")
+
+
+# --- watching a scheduled activation ----------------------------------------
+
+ACK_AFTER = 120
+POWER_AFTER = 600
+FLOOR = 50.0
+STALE = 2 * 60 * 60
+UNREACHABLE, NO_ACK, NO_POWER = "unreachable", "no_ack", "no_power"
+
+
+def _watching(started_at=NOW, acked=False):
+    return logic.Watch(started_at=started_at, email="amy@example.com", acked=acked)
+
+
+def _tick(watch, *, state="on", power=1200.0, at=NOW):
+    return logic.on_watch_tick(
+        watch,
+        source_state=state,
+        power_w=power,
+        now=at,
+        ack_after_s=ACK_AFTER,
+        power_after_s=POWER_AFTER,
+        power_floor_w=FLOOR,
+        stale_after_s=STALE,
+        no_ack_reason=NO_ACK,
+        no_power_reason=NO_POWER,
+    )
+
+
+def test_activation_of_an_unreachable_heater_fails_before_commanding_it():
+    decision = logic.on_activation(
+        reachable=False, now=NOW, email="amy@example.com", uid="sm-k1",
+        unreachable_reason=UNREACHABLE,
+    )
+    assert decision.reason == UNREACHABLE
+    assert decision.state == logic.NO_WATCH
+
+
+def test_activation_of_a_reachable_heater_starts_watching():
+    decision = logic.on_activation(
+        reachable=True, now=NOW, email="amy@example.com", uid="sm-k1",
+        unreachable_reason=UNREACHABLE,
+    )
+    assert decision.reason is None
+    assert decision.state == logic.Watch(started_at=NOW, email="amy@example.com", uid="sm-k1")
+
+
+def test_an_unwatched_heater_is_never_reported():
+    assert _tick(logic.NO_WATCH) == logic.WatchDecision(logic.NO_WATCH)
+
+
+def test_a_heater_that_never_answers_is_reported_once_the_grace_period_passes():
+    decision = _tick(_watching(), state="off", at=NOW + timedelta(seconds=ACK_AFTER))
+    assert decision.reason == NO_ACK
+    assert decision.state == logic.NO_WATCH  # cleared, so it can't report twice
+
+
+def test_a_heater_still_inside_the_grace_period_is_left_alone():
+    decision = _tick(_watching(), state="off", at=NOW + timedelta(seconds=30))
+    assert decision.reason is None
+    assert decision.state.started_at == NOW
+
+
+def test_an_unreadable_source_is_given_until_the_grace_period_too():
+    """Z-Wave interviewing a node reads unavailable for a few seconds."""
+    assert _tick(_watching(), state="unavailable", at=NOW + timedelta(seconds=30)).reason is None
+    assert _tick(
+        _watching(), state="unavailable", at=NOW + timedelta(seconds=ACK_AFTER)
+    ).reason == NO_ACK
+
+
+def test_a_heater_that_reports_on_is_acknowledged():
+    decision = _tick(_watching(), at=NOW + timedelta(seconds=10))
+    assert decision.reason is None
+    assert decision.state.acked
+
+
+def test_an_acknowledged_heater_is_never_accused_of_ignoring_the_command():
+    """It turned on, then dropped off the mesh. That isn't a missed command."""
+    decision = _tick(
+        _watching(acked=True), state="unavailable", at=NOW + timedelta(seconds=300)
+    )
+    assert decision.reason is None
+
+
+def test_a_heater_drawing_no_power_is_reported_as_unplugged():
+    decision = _tick(
+        _watching(acked=True), power=0.0, at=NOW + timedelta(seconds=POWER_AFTER)
+    )
+    assert decision.reason == NO_POWER
+    assert decision.state == logic.NO_WATCH
+
+
+def test_a_heater_drawing_power_ends_the_watch_quietly():
+    decision = _tick(
+        _watching(acked=True), power=1200.0, at=NOW + timedelta(seconds=POWER_AFTER)
+    )
+    assert decision.reason is None
+    assert decision.state == logic.NO_WATCH
+
+
+def test_the_power_check_waits_for_the_plug_to_report():
+    """These plugs report every few minutes; an early zero means nothing yet."""
+    decision = _tick(_watching(acked=True), power=0.0, at=NOW + timedelta(seconds=60))
+    assert decision.reason is None
+    assert decision.state.started_at == NOW
+
+
+def test_a_heater_with_no_power_sensor_is_never_called_unplugged():
+    """N737GE has no power sensor: power_w is None, which proves nothing."""
+    decision = _tick(
+        _watching(acked=True), power=None, at=NOW + timedelta(seconds=POWER_AFTER)
+    )
+    assert decision.reason is None
+    assert decision.state == logic.NO_WATCH
+
+
+def test_a_heater_switched_off_again_is_not_a_failure():
+    """Auto-off, the app, or someone at the plug — all fine, all silent."""
+    decision = _tick(
+        _watching(acked=True), state="off", at=NOW + timedelta(seconds=300)
+    )
+    assert decision.reason is None
+    assert decision.state == logic.NO_WATCH
+
+
+def test_a_watch_that_outlived_its_preheat_is_abandoned_silently():
+    """Watches persist across restarts; a stale one must not mail anyone."""
+    decision = _tick(_watching(), state="off", at=NOW + timedelta(seconds=STALE))
+    assert decision.reason is None
+    assert decision.state == logic.NO_WATCH
+
+
+def test_watch_round_trips_through_storage():
+    watch = logic.Watch(started_at=NOW, email="amy@example.com", uid="sm-k1", acked=True)
+    assert logic.load_watch(logic.dump_watch(watch)) == watch
+
+
+def test_an_empty_watch_stores_nothing():
+    assert logic.dump_watch(logic.NO_WATCH) is None
+
+
+@pytest.mark.parametrize("data", [None, {}, {"started_at": "nope"}, {"email": "a@b"}])
+def test_load_watch_tolerates_garbage(data):
+    assert logic.load_watch(data) == logic.NO_WATCH

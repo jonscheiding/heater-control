@@ -48,6 +48,18 @@ services:
       # Timezone of the ScheduleMaster wall-times; set when HA's own tz isn't the
       # club's local time (dev onboards HA as UTC).
       - SM_TIMEZONE=${SM_TIMEZONE:-}
+      # Pilot email: unset by default, which puts heater_notify in log-only mode
+      # (messages are rendered into the HA log, never sent). Set HN_API_KEY to
+      # send for real — and set HN_REDIRECT_TO with it, or dev mails real pilots.
+      - HN_API_KEY=${HN_API_KEY:-}
+      - HN_FROM=${HN_FROM:-}
+      - HN_REDIRECT_TO=${HN_REDIRECT_TO:-}
+      - HN_APP_URL=${HN_APP_URL:-http://localhost:5173}
+      # Failure-watch tuning; unset means the production defaults (2 min ack,
+      # 10 min power check). Shorten to see a failure email without the wait.
+      - HC_ACK_AFTER=${HC_ACK_AFTER:-}
+      - HC_POWER_CHECK_AFTER=${HC_POWER_CHECK_AFTER:-}
+      - HC_POWER_FLOOR_W=${HC_POWER_FLOOR_W:-}
       - PUID=${PUID:-}
       - PGID=${PGID:-}
     healthcheck:
@@ -76,3 +88,4 @@ services:
       # `docker compose restart` restages them. Add a line per new component.
       - ../homeassistant/custom_components/schedulemaster:/opt/provision/custom_components/schedulemaster:ro
       - ../homeassistant/custom_components/heater_control:/opt/provision/custom_components/heater_control:ro
+      - ../homeassistant/custom_components/heater_notify:/opt/provision/custom_components/heater_notify:ro

@@ -59,9 +59,16 @@ schedulemaster: !include schedulemaster.yaml
 # integration reconciles into config entries at every start.
 heater_control: !include heater_control.yaml
 
+# Pilot email. Rendered from env in the container like the includes above; on a
+# prod HAOS box created by `deploy/push.sh --notify`. With no api_key in it the
+# component logs messages instead of sending them, which is what dev and the
+# demo want — so this include is safe to leave in place everywhere.
+heater_notify: !include heater_notify.yaml
+
 logger:
   default: info
   logs:
     custom_components.auth_oidc: debug
     custom_components.schedulemaster: info
     custom_components.heater_control: info
+    custom_components.heater_notify: info

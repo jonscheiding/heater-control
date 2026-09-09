@@ -11,12 +11,20 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 import homeassistant.util.dt as dt_util
 
 from .api import ScheduleMasterApi, ScheduleMasterError
-from .const import DOMAIN, LOGGER, UID_PREFIX
+from .const import (
+    DOMAIN,
+    LOGGER,
+    NOTIFY_DOMAIN,
+    NOTIFY_KIND_SCHEDULED,
+    NOTIFY_SERVICE,
+    UID_PREFIX,
+)
 from .logic import (
     PreheatEvent,
     build_nnumber_map,
     make_forecast_lookup,
     normalize_tail,
+    plan_notifications,
     project_events,
 )
 
@@ -40,6 +48,8 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         api: ScheduleMasterApi | None,
         store: Store,
         suppressed: set[str],
+        notified: set[str],
+        primed: bool,
         *,
         scan_interval: int,
         preheat_lead: int,
@@ -58,6 +68,8 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         self._api = api
         self._store = store
         self._suppressed = suppressed
+        self._notified = notified
+        self._primed = primed
         self._preheat_lead = timedelta(minutes=preheat_lead)
         self._warm_threshold_f = warm_threshold_f
         self._lookahead = timedelta(days=lookahead_days)
@@ -106,14 +118,15 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         except ScheduleMasterError as err:
             raise UpdateFailed(str(err)) from err
 
-        # Prune suppressions for reservations that no longer exist (past/removed),
+        # Prune both sets for reservations that no longer exist (past/removed),
         # keeping the store bounded. A rescheduled flight keeps its orig_key, so
-        # its cancel survives the date change.
+        # a cancel — and an already-sent notification — survive the date change.
         current_keys = {r.key for r in reservations}
-        stale = self._suppressed - current_keys
+        stale = (self._suppressed | self._notified) - current_keys
         if stale:
             self._suppressed -= stale
-            await self._save_suppressed()
+            self._notified -= stale
+            await self._save_state()
 
         nnumber_map = build_nnumber_map(
             (state.entity_id, state.attributes) for state in self.hass.states.async_all()
@@ -143,8 +156,73 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
             "available" if forecast_lookup else "unavailable",
             f"; no heater for tail(s): {', '.join(unmapped)}" if unmapped else "",
         )
+        await self._async_notify_new(events, tz)
+
         self._last_success = dt_util.utcnow()
         return events
+
+    async def _async_notify_new(self, events: list[PreheatEvent], tz) -> None:
+        """Email the pilots whose bookings we haven't told them about yet."""
+        to_notify, notified = plan_notifications(
+            events, self._notified, primed=self._primed, now=dt_util.utcnow()
+        )
+        if notified != self._notified or not self._primed:
+            was_primed = self._primed
+            self._notified = notified
+            self._primed = True
+            # Persist BEFORE sending: a crash between the two should re-send
+            # nothing. A missed email beats mailing every pilot twice.
+            await self._save_state()
+            if not was_primed:
+                LOGGER.info(
+                    "primed %d existing booking(s) — no mail sent for bookings "
+                    "that were already on the schedule",
+                    len(notified),
+                )
+
+        for event in to_notify:
+            await self._async_send_scheduled(event, tz)
+
+    async def _async_send_scheduled(self, event: PreheatEvent, tz) -> None:
+        if not self.hass.services.has_service(NOTIFY_DOMAIN, NOTIFY_SERVICE):
+            LOGGER.debug(
+                "no %s.%s service; not emailing about %s",
+                NOTIFY_DOMAIN,
+                NOTIFY_SERVICE,
+                event.n_number,
+            )
+            return
+        if not event.user_email:
+            LOGGER.warning(
+                "booking %s for %s has no pilot email; nobody to notify",
+                event.key,
+                event.n_number,
+            )
+            return
+
+        LOGGER.info(
+            "new preheat for %s (%s) — notifying %s",
+            event.n_number,
+            event.start.astimezone(tz).isoformat(timespec="minutes"),
+            event.user_email,
+        )
+        await self.hass.services.async_call(
+            NOTIFY_DOMAIN,
+            NOTIFY_SERVICE,
+            {
+                "kind": NOTIFY_KIND_SCHEDULED,
+                "to": event.user_email,
+                "context": {
+                    "n_number": event.n_number,
+                    "aircraft_type": event.aircraft_type,
+                    "pilot_name": event.username,
+                    # Club-local, not UTC — it's what the pilot booked.
+                    "heater_on_at": event.start.astimezone(tz),
+                    "flight_at": event.flight_start.astimezone(tz),
+                },
+            },
+            blocking=False,
+        )
 
     async def _async_forecast_lookup(self):
         """Build a temperature lookup from the weather entity, or None on error."""
@@ -177,8 +255,18 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         key = uid[len(UID_PREFIX) :] if uid.startswith(UID_PREFIX) else uid
         if key not in self._suppressed:
             self._suppressed.add(key)
-            await self._save_suppressed()
+            await self._save_state()
         await self.async_request_refresh()
 
-    async def _save_suppressed(self) -> None:
-        await self._store.async_save({"suppressed": sorted(self._suppressed)})
+    async def _save_state(self) -> None:
+        await self._store.async_save(
+            {
+                "suppressed": sorted(self._suppressed),
+                "notified": sorted(self._notified),
+                # Distinguishes "nothing notified yet" from "never run", which an
+                # empty set alone can't: without this a box that happens to have
+                # no bookings on its first poll would prime again later and skip
+                # a real one.
+                "notify_primed": self._primed,
+            }
+        )

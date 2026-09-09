@@ -1,0 +1,32 @@
+send:
+  name: Send a pilot notification
+  description: >-
+    Render and send one message to a pilot. Goes to the configured redirect
+    address instead when one is set, and is only logged (never sent) when no
+    api_key is configured.
+  fields:
+    kind:
+      name: Kind
+      required: true
+      selector:
+        select:
+          options:
+            - preheat_scheduled
+            - preheat_failed
+    to:
+      name: Recipient
+      description: >-
+        The pilot's email address. A blank address drops the message with a
+        warning — there is nobody to tell.
+      required: false
+      selector:
+        text:
+    context:
+      name: Context
+      description: >-
+        Message details: n_number, aircraft_type, pilot_name, flight_at,
+        heater_on_at, and — for preheat_failed — reason (unreachable, no_ack,
+        or no_power). Times may be datetimes or ISO-8601 strings.
+      required: false
+      selector:
+        object:

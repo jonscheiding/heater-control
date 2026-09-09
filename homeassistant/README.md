@@ -12,13 +12,15 @@ demo.
 - `configuration.yaml` — top-level config. Enables only what the app needs
   (deliberately no `default_config`, for a faster boot), the packages dir, and the
   **environment-rendered includes** `auth_oidc: !include auth_oidc.yaml`,
-  `schedulemaster: !include schedulemaster.yaml`, and — in the container only —
+  `schedulemaster: !include schedulemaster.yaml`,
+  `heater_notify: !include heater_notify.yaml`, and — in the container only —
   `heater_control: !include heater_control.yaml`. Those files are **not tracked** —
   they're generated at container start from env vars by
-  `../ha-dev/render_config.py` (so the OIDC issuer and the ScheduleMaster account
-  differ per environment without editing this file). On a prod HAOS box
-  `deploy/push.sh --oidc` renders `auth_oidc.yaml` and `schedulemaster.yaml` is
-  written by hand.
+  `../ha-dev/render_config.py` (so the OIDC issuer, the ScheduleMaster account and
+  the mail credentials differ per environment without editing this file). On a
+  prod HAOS box `deploy/push.sh --oidc` renders `auth_oidc.yaml`,
+  `deploy/push.sh --notify` renders `heater_notify.yaml`, and
+  `schedulemaster.yaml` is written by hand.
 - **HTTP settings** (CORS origins + reverse-proxy trust) are deliberately **not**
   in this file. HA 2026.8 moved the `http` integration out of YAML into the UI
   (Settings → System → Network), backed by `.storage/http`; YAML stops working in
@@ -31,16 +33,20 @@ demo.
   label (`"Name - Tail"`) for the HA calendar UI, and the **description** is a JSON
   payload — `{entity_id, source, username, user_sub, user_email, n_number,
 aircraft_type, comment}`. Every writer emits one, so both readers require it: the
-  turn-on automation takes `entity_id` from it (an event without a usable payload
-  turns nothing on and logs a warning), and the SPA reads the rest.
+  turn-on automation takes `entity_id`, `user_email` and `source` from it (an
+  event without a usable payload turns nothing on and logs a warning), and the
+  SPA reads the rest. Each field is extracted in its own single template — see
+  the comment in `packages/scheduling.yaml` for why that repetition is
+  load-bearing.
 - **Who the event is for** — `user_sub` is the pilot's ScheduleMaster user id and
   `user_email` their email, one pair of fields regardless of source. The SPA
   fills both from the signed-in user's OIDC claims (see "OIDC login"); the
   ScheduleMaster integration fills them from the reservation's pilot. Both are
   the same id namespace, so `user_sub` is what matches a booking to a signed-in
-  pilot — and it's the email that later notification work will address. An event
-  the SPA creates for a user who signed in through Home Assistant's own auth
-  provider has neither, since claims only exist on an OIDC credential.
+  pilot, and `user_email` is what the notifications address (see "Pilot email").
+  An event the SPA creates for a user who signed in through Home Assistant's own
+  auth provider has neither, since claims only exist on an OIDC credential —
+  such a schedule silently notifies nobody.
   Note the reservation field: the pilot is `user_id`, **not** `made_by_user`
   (whoever entered the booking — often an admin or maintenance account acting for
   someone else; the two differ on roughly one reservation in five).
@@ -50,7 +56,10 @@ aircraft_type, comment}`. Every writer emits one, so both readers require it: th
   Heaters are **not** here — they're config entries (see "Adding a heater").
 - `custom_components/heater_control/` — the heater integration: one config entry
   per heater, a switch entity per heater that wraps the real device and publishes
-  the app's contract, and the auto-off machinery. See "Adding a heater" below.
+  the app's contract, the auto-off machinery, and the watch that notices a
+  scheduled preheat didn't start. See "Adding a heater" below.
+- `custom_components/heater_notify/` — the one thing that sends mail; the other
+  two components hand it messages over a service call. See "Pilot email" below.
 - `heaters.demo.json` — the demo/dev heater roster. Only used by the container:
   `ha-dev/render_config.py` turns it into the `heater_control.yaml` include that
   the integration imports as config entries, because dev wipes `.storage` on
@@ -183,6 +192,50 @@ fire: set it to 1 minute. It writes straight back to the config entry, so it and
 the options flow are two views of one value, and the entry is adopted in place
 rather than reloaded.
 
+## Failure notifications
+
+A scheduled preheat is the one case where nobody is standing at the airplane, so
+it's the one case worth emailing about. The calendar automation therefore calls
+**`heater_control.activate_scheduled`** rather than `homeassistant.turn_on`: same
+command, but it carries the pilot's address out of the event payload, so the
+heater knows who to tell. A turn-on from the app or at the plug still goes
+through the plain service and is watched by nobody.
+
+The activation starts a **watch**, re-checked on the same one-minute tick as
+auto-off (no new timers — the deadlines are minutes apart), and each of these
+ends it:
+
+| Check     | Condition                                | What the pilot is told               |
+| --------- | ---------------------------------------- | ------------------------------------ |
+| Reachable | `reachable` false at the scheduled start | "we couldn't reach the heater"       |
+| Answered  | the switch isn't `on` after 2 minutes    | "the heater didn't respond"          |
+| Drawing   | `power_w` under 50 W after 10 minutes    | "the heater isn't drawing any power" |
+
+An unreachable heater is reported **before** being commanded — the command would
+go nowhere, and the pilot's useful window for finding another airplane is now.
+Everything else is silent: switched off early, retired by auto-off, or simply
+working says nothing. At most one email per activation, and the watch is cleared
+when it fires so a flapping heater can't repeat itself.
+
+Two limits worth knowing:
+
+- **A heater with no power sensor can never fail the third check.** `power_w` is
+  `None`, which proves nothing, so the watch ends quietly — an unplugged heater
+  there looks fine. The activation logs this at info. (N737GE is the one.)
+- **`acked` is sticky.** A heater that reported `on` and later dropped off the
+  mesh is never accused of ignoring the command.
+
+Watches are persisted alongside the auto-off deadlines (`.storage/heater_control.auto_off`)
+because `deploy/push.sh` restarts HA core on any component change and an
+in-memory watch would vanish mid-preheat. One older than two hours is abandoned
+without a word, so a restart can't mail anyone about a preheat that has long
+since finished.
+
+The thresholds are constants in `const.py` (the prod box has no `heater_control`
+YAML at all). The container can override them with `HC_ACK_AFTER`,
+`HC_POWER_CHECK_AFTER` and `HC_POWER_FLOOR_W` — shorten them to watch a failure
+email happen without waiting ten minutes.
+
 ## ScheduleMaster integration
 
 `custom_components/schedulemaster/` auto-preheats aircraft from ScheduleMaster
@@ -230,6 +283,59 @@ Offline unit tests (parsing + projection) live in
 `homeassistant/tests/schedulemaster/` and run in CI; a live API smoke test runs
 weekly (`schedulemaster-regression` workflow).
 
+## Pilot email
+
+`custom_components/heater_notify/` is the one place that sends mail. Both other
+components hand it a message over the **`heater_notify.send`** service — a plain
+service call, so `schedulemaster` and `heater_control` stay independent of each
+other and of the provider. It sends over an email provider's HTTP API (Resend's
+`POST /emails` shape) using HA's own aiohttp session: no SMTP, no pip
+dependency, and one secret. HA's built-in `smtp` integration can't do this job —
+since it became config-entry based each notify entity is bound to a fixed
+recipient subentry, so it cannot address a per-pilot email.
+
+Two things get sent:
+
+- **"Preheat scheduled"** — the first time a ScheduleMaster booking appears as a
+  preheat event. One email per reservation, **ever**: the seen keys are
+  persisted next to the cancellations (`.storage/schedulemaster.suppressed`), so
+  a re-poll, a restart, or a booking that flips warm and back sends nothing more.
+  A pilot who moves their flight gets no correction — see `plan_notifications`
+  in the component's `logic.py` for the upgrade path.
+- **"Preheat problem"** — a scheduled heater that couldn't be reached, never
+  reported back on, or ran for ten minutes drawing no power. See "Failure
+  notifications" under the heater integration below.
+
+Two guards make this safe to run before it's ready for pilots:
+
+- **`redirect_to`** sends every message to one fixed address instead of the
+  pilot, keeping the intended recipient in the subject (`[→ amy@…]`) and body.
+- **No `api_key` means log-only**: messages are rendered and written to the HA
+  log in full, and no provider is called. That's the default in dev and on the
+  Fly demo, so neither can mail a real pilot. Either way every message is
+  logged, so the console is a complete record of what went out.
+
+The first poll on a fresh box **primes** instead of sending: it records every
+booking already on the schedule and logs `primed N existing booking(s)`. Without
+that, shipping this would email every pilot with a booking in the lookahead
+window at once.
+
+Config lives in the env-rendered `heater_notify.yaml` include (like
+`auth_oidc.yaml`). In the container it comes from `HN_API_KEY` / `HN_FROM` /
+`HN_REPLY_TO` / `HN_REDIRECT_TO` / `HN_APP_URL`; on a prod HAOS box add
+`heater_notify: !include heater_notify.yaml` to `configuration.yaml` and run
+`deploy/push.sh --notify`, which renders the include and writes the key to
+`secrets.yaml` as `heater_notify_api_key`.
+
+Before real mail goes anywhere, the sending domain needs **SPF, DKIM, and
+DMARC** — unauthenticated club mail is spam-filed or rejected outright by Gmail
+and Yahoo. Resend's `onboarding@resend.dev` sender needs no domain but only
+delivers to the address that owns the API key, which is enough for the whole
+redirected phase.
+
+Message wording and recipient resolution are pure functions in the component's
+`logic.py`, tested offline in `homeassistant/tests/heater_notify/`.
+
 ## OIDC login
 
 Pilots sign in through `auth_oidc`, which talks to the ScheduleMaster OIDC proxy
@@ -272,10 +378,10 @@ updating `AUTH_OIDC_VERSION` in both `ha-dev/Dockerfile` and `deploy/push.sh`.
 ## What does NOT live here
 
 - HA runtime state: `home-assistant_v2.db`, logs, `.storage/`, registry files.
-- The generated `auth_oidc.yaml` / `schedulemaster.yaml` / `heater_control.yaml`
-  (rendered from env at container start; on a prod HAOS box the first is created
-  by `deploy/push.sh`, the second by hand, and the third not at all — heaters
-  there are config entries).
+- The generated `auth_oidc.yaml` / `schedulemaster.yaml` / `heater_notify.yaml` /
+  `heater_control.yaml` (rendered from env at container start; on a prod HAOS box
+  the first and third are created by `deploy/push.sh`, the second by hand, and the
+  fourth not at all — heaters there are config entries).
 - Heaters themselves. They're config entries in `.storage`, added in the UI.
 - The HTTP/CORS settings — HA owns them in `.storage/http` (seeded from env in
   the container, set in the UI on HAOS).

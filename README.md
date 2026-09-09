@@ -28,7 +28,9 @@ pilot's browser ──▶ SPA (Netlify) ──▶ Home Assistant ──▶ heate
   as an app too: home screen on iOS and Android, Dock on macOS.
 - **Home Assistant** — self-hosted; the reference configuration and the
   `heater_control` integration (heaters, auto-off) live in
-  [`homeassistant/`](homeassistant/).
+  [`homeassistant/`](homeassistant/). A `heater_notify` integration emails
+  pilots when a preheat is scheduled for them, or when a scheduled heater
+  doesn't actually start heating.
 - **OIDC proxy** (`packages/oidc-proxy/`) — wraps the ScheduleMaster login
   scraper (`packages/sm-client/`) in a standards-compliant OIDC provider, which
   HA consumes via the [`auth_oidc`](https://github.com/christiaangoossens/hass-oidc-auth)

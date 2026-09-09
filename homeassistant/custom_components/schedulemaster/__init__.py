@@ -77,6 +77,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     stored = await store.async_load() or {}
     suppressed: set[str] = set(stored.get("suppressed", []))
+    notified: set[str] = set(stored.get("notified", []))
+    # Absent on a store written before notifications existed (and on a fresh
+    # install), which is exactly when the first poll must record the current
+    # bookings silently instead of emailing every pilot at once.
+    primed: bool = bool(stored.get("notify_primed", False))
 
     username = conf.get(CONF_USERNAME)
     password = conf.get(CONF_PASSWORD)
@@ -96,6 +101,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         api,
         store,
         suppressed,
+        notified,
+        primed,
         scan_interval=conf[CONF_SCAN_INTERVAL],
         preheat_lead=conf[CONF_PREHEAT_LEAD],
         warm_threshold_f=conf[CONF_WARM_THRESHOLD_F],

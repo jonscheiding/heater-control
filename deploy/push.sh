@@ -2,10 +2,11 @@
 # Push config to the prod HAOS box over SSH, then apply the lightest action.
 # Full workflow + config in deploy/README.md and deploy/.env.example.
 #
-#   deploy/push.sh [--dry-run] [--no-apply] [--oidc] [--calendar]
+#   deploy/push.sh [--dry-run] [--no-apply] [--oidc] [--notify] [--calendar]
 #
 #   (default)   packages/ + repo custom_components/
 #   --oidc      auth_oidc component + rendered auth_oidc.yaml + secrets.yaml
+#   --notify    rendered heater_notify.yaml + the mail API key in secrets.yaml
 #   --calendar  ensure the "Heater schedules" local_calendar (calendar.heater_schedules)
 #
 # Apply action: YAML -> reload_all (hot); custom_components / includes / secret ->
@@ -35,15 +36,17 @@ fi
 DRYRUN=0
 APPLY=1
 OIDC=0
+NOTIFY=0
 CALENDAR=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRYRUN=1 ;;
     --no-apply | --no-reload) APPLY=0 ;; # --no-reload kept as an alias
     --oidc) OIDC=1 ;;
+    --notify) NOTIFY=1 ;;
     --calendar) CALENDAR=1 ;;
     -h | --help)
-      echo "usage: deploy/push.sh [--dry-run] [--no-apply] [--oidc] [--calendar]" >&2
+      echo "usage: deploy/push.sh [--dry-run] [--no-apply] [--oidc] [--notify] [--calendar]" >&2
       exit 1
       ;;
     *) die "unknown argument: $1" ;;
@@ -98,11 +101,21 @@ esac
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-# --- stage the OIDC bundle (component + rendered includes) ---
+# --- stage the rendered includes (and, for --oidc, the component itself) ---
 if [ "$OIDC" -eq 1 ]; then
   [ -n "${OIDC_CLIENT_SECRET:-}" ] || die "--oidc needs OIDC_CLIENT_SECRET in deploy/.env"
   mkdir -p "$STAGE/custom_components"
   materialize_auth_oidc "$STAGE/custom_components/auth_oidc"
+fi
+if [ "$NOTIFY" -eq 1 ]; then
+  [ -n "${HN_API_KEY:-}" ] || die "--notify needs HN_API_KEY in deploy/.env"
+  # Sending straight to pilots is the last step of the rollout, not the default:
+  # say so out loud rather than letting an unset var do it quietly.
+  [ -n "${HN_REDIRECT_TO:-}" ] ||
+    info "WARNING: HN_REDIRECT_TO is unset — mail will go to real pilots"
+fi
+# Renders every include; only the ones the flags asked for get shipped below.
+if [ "$OIDC" -eq 1 ] || [ "$NOTIFY" -eq 1 ]; then
   HA_CONFIG_DIR="$STAGE" python3 "$DEPLOY_DIR/render_includes.py"
 fi
 
@@ -131,13 +144,13 @@ sync() {
   return 1
 }
 
-# Upsert sm_oidc_client_secret in the box's secrets.yaml, preserving other keys.
-# Returns 0 if it changed (or would, on a dry-run).
-manage_oidc_secret() {
-  local key="sm_oidc_client_secret" cur new
+# manage_secret KEY VALUE — upsert one key in the box's secrets.yaml, preserving
+# the others. Returns 0 if it changed (or would, on a dry-run).
+manage_secret() {
+  local key="$1" val="$2" cur new
   cur="$(ssh_run "cat '$REMOTE_CONFIG/secrets.yaml' 2>/dev/null || true")"
   # Current file goes via env, not stdin — the heredoc already owns program stdin.
-  new="$(CUR="$cur" SECRET_KEY="$key" SECRET_VAL="$OIDC_CLIENT_SECRET" python3 - <<'PY'
+  new="$(CUR="$cur" SECRET_KEY="$key" SECRET_VAL="$val" python3 - <<'PY'
 import os, sys
 key, val = os.environ["SECRET_KEY"], os.environ["SECRET_VAL"]
 lines = os.environ["CUR"].splitlines()
@@ -219,7 +232,14 @@ if [ "$OIDC" -eq 1 ]; then
   if sync "custom_components/auth_oidc" \
     "$STAGE/custom_components/auth_oidc/" "custom_components/auth_oidc/"; then needs_restart=1; fi
   if sync "auth_oidc.yaml" "$STAGE/auth_oidc.yaml" "auth_oidc.yaml"; then needs_restart=1; fi
-  if manage_oidc_secret; then needs_restart=1; fi
+  if manage_secret "sm_oidc_client_secret" "$OIDC_CLIENT_SECRET"; then needs_restart=1; fi
+fi
+
+# --- mail bundle: rendered include + API key (both -> restart) ---
+# The component itself rides along with the repo custom_components sync above.
+if [ "$NOTIFY" -eq 1 ]; then
+  if sync "heater_notify.yaml" "$STAGE/heater_notify.yaml" "heater_notify.yaml"; then needs_restart=1; fi
+  if manage_secret "heater_notify_api_key" "$HN_API_KEY"; then needs_restart=1; fi
 fi
 
 # --- ensure the local_calendar config entry (reload to attach the automation) ---

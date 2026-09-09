@@ -27,24 +27,36 @@ import homeassistant.util.dt as dt_util
 
 from . import logic
 from .const import (
+    CONF_ACK_AFTER,
     CONF_AIRCRAFT_TYPE,
     CONF_AUTO_OFF,
     CONF_MODE,
     CONF_N_NUMBER,
     CONF_NODE_STATUS_ENTITY,
+    CONF_POWER_CHECK_AFTER,
     CONF_POWER_ENTITY,
+    CONF_POWER_FLOOR_W,
     CONF_SOURCE_ENTITY,
     CONF_VIRTUAL_WATTS,
+    DEFAULT_ACK_AFTER,
+    DEFAULT_POWER_CHECK_AFTER,
+    DEFAULT_POWER_FLOOR_W,
     LOGGER,
     MODE_VIRTUAL,
     NODE_STATUS_ALIVE,
     NODE_STATUS_DEAD,
+    NOTIFY_DOMAIN,
+    NOTIFY_KIND_FAILED,
+    NOTIFY_SERVICE,
+    REASON_NO_ACK,
+    REASON_NO_POWER,
+    REASON_UNREACHABLE,
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
+    WATCH_STALE_AFTER,
 )
-from .logic import AutoOff
-from .store import AutoOffStore
+from .store import HeaterStore
 
 # Wall-clock safety net for a deadline whose scheduled callback never fired —
 # see logic.on_tick for why a suspended machine makes that possible.
@@ -60,13 +72,19 @@ class HeaterController:
     """Runtime for a single heater."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, store: AutoOffStore
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        store: HeaterStore,
+        watch_settings: dict[str, Any] | None = None,
     ) -> None:
         self.hass = hass
         self.entry = entry
         self.config = merged_config(entry)
         self._store = store
         self._auto_off = store.get(entry.entry_id)
+        self._watch = store.get_watch(entry.entry_id)
+        self._watch_settings = watch_settings or {}
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
         self._cancel_deadline: Callable[[], None] | None = None
@@ -187,6 +205,43 @@ class HeaterController:
             blocking=True,
         )
 
+    async def async_activate_scheduled(
+        self, *, email: str | None, uid: str | None, source: str | None
+    ) -> None:
+        """Turn the heater on for a calendar event, and watch that it worked.
+
+        The one path that knows a turn-on belongs to somebody. A turn-on from
+        the app or at the plug goes through ``async_turn`` as before and is
+        watched by nobody — that person can see the heater for themselves.
+        """
+        LOGGER.info(
+            "%s: scheduled activation (%s) for %s",
+            self.name,
+            source or "calendar",
+            email or "a pilot we have no address for",
+        )
+        if not self.is_virtual and not self.config.get(CONF_POWER_ENTITY):
+            LOGGER.info(
+                "%s: no power sensor configured — an unplugged heater here will "
+                "look fine, so only reachability is checked",
+                self.name,
+            )
+        decision = logic.on_activation(
+            reachable=self.reachable,
+            now=dt_util.utcnow(),
+            email=email,
+            uid=uid,
+            unreachable_reason=REASON_UNREACHABLE,
+        )
+        self._apply_watch(decision, email=email)
+        if decision.reason is not None:
+            LOGGER.warning(
+                "%s: unreachable at its scheduled start; not commanding it",
+                self.name,
+            )
+            return
+        await self.async_turn(True)
+
     # --- simulated hardware --------------------------------------------------
 
     @callback
@@ -295,6 +350,89 @@ class HeaterController:
         self._apply(
             logic.on_tick(self._auto_off, source_state=self.source_state, now=now)
         )
+        self._watch_tick(now)
+
+    @callback
+    def _watch_tick(self, now: datetime) -> None:
+        """Re-check a watched activation. Cheap and a no-op when nothing is watched.
+
+        Runs on the auto-off tick and on every source state change: the minute
+        tick is granularity enough for the deadlines, while the state change is
+        what records the acknowledgement promptly — a heater that turns on and
+        straight back off between two ticks must not read as one that never
+        answered.
+        """
+        if self._watch.started_at is None:
+            return
+        settings = self._watch_settings
+        self._apply_watch(
+            logic.on_watch_tick(
+                self._watch,
+                source_state=self.source_state,
+                power_w=self.power_w,
+                now=now,
+                ack_after_s=settings.get(CONF_ACK_AFTER, DEFAULT_ACK_AFTER),
+                power_after_s=settings.get(
+                    CONF_POWER_CHECK_AFTER, DEFAULT_POWER_CHECK_AFTER
+                ),
+                power_floor_w=settings.get(CONF_POWER_FLOOR_W, DEFAULT_POWER_FLOOR_W),
+                stale_after_s=WATCH_STALE_AFTER,
+                no_ack_reason=REASON_NO_ACK,
+                no_power_reason=REASON_NO_POWER,
+            )
+        )
+
+    @callback
+    def _apply_watch(self, decision: logic.WatchDecision, *, email: str | None = None) -> None:
+        """Adopt a watch decision, reporting the failure it carries (if any)."""
+        # Read the address before overwriting the watch: a decision that carries
+        # a reason always clears the state that knew who to tell.
+        recipient = email if email is not None else self._watch.email
+        if decision.state != self._watch:
+            self._watch = decision.state
+            self._store.set_watch(self.entry.entry_id, self._watch)
+        if decision.reason is not None:
+            self._report_failure(decision.reason, recipient)
+
+    @callback
+    def _report_failure(self, reason: str, email: str | None) -> None:
+        if not email:
+            LOGGER.warning(
+                "%s: scheduled preheat failed (%s); no pilot email on the "
+                "schedule, so nobody was notified",
+                self.name,
+                reason,
+            )
+            return
+        if not self.hass.services.has_service(NOTIFY_DOMAIN, NOTIFY_SERVICE):
+            LOGGER.warning(
+                "%s: scheduled preheat failed (%s); %s isn't configured, so %s "
+                "was not notified",
+                self.name,
+                reason,
+                NOTIFY_DOMAIN,
+                email,
+            )
+            return
+        LOGGER.warning(
+            "%s: scheduled preheat failed (%s) — notifying %s", self.name, reason, email
+        )
+        self.hass.async_create_task(
+            self.hass.services.async_call(
+                NOTIFY_DOMAIN,
+                NOTIFY_SERVICE,
+                {
+                    "kind": NOTIFY_KIND_FAILED,
+                    "to": email,
+                    "context": {
+                        "n_number": self.config.get(CONF_N_NUMBER),
+                        "aircraft_type": self.config.get(CONF_AIRCRAFT_TYPE),
+                        "reason": reason,
+                    },
+                },
+                blocking=False,
+            )
+        )
 
     @callback
     def _sync(self) -> None:
@@ -313,6 +451,7 @@ class HeaterController:
             )
         if self._pending_startup and logic.mirror_is_on(current) is not None:
             self._run_startup()
+        self._watch_tick(dt_util.utcnow())
         self._notify()
 
     @callback

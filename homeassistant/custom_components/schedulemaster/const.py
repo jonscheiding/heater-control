@@ -44,5 +44,15 @@ CALENDAR_NAME = "ScheduleMaster"
 # durable orig_key (falls back to sch_id).
 UID_PREFIX = "sm-"
 
+# One store holds both the cancelled (suppressed) reservations and the ones a
+# pilot has already been emailed about. The key keeps its original name so
+# existing suppressions survive; the payload just grew.
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.suppressed"
+
+# The notification component we hand messages to. A plain string, not an import:
+# the two components stay independent, and a box without heater_notify
+# configured simply has no such service (we check before calling).
+NOTIFY_DOMAIN = "heater_notify"
+NOTIFY_SERVICE = "send"
+NOTIFY_KIND_SCHEDULED = "preheat_scheduled"
