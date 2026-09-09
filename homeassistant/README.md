@@ -30,9 +30,14 @@ demo.
   `calendar.schedulemaster`) use the same shape: the event **summary** is a human
   label (`"Name - Tail"`) for the HA calendar UI, and the **description** is a JSON
   payload — `{entity_id, source, username, user_id, user_email, n_number,
-aircraft_type, comment}`. Every writer emits one, so both readers require it: the
-  turn-on automation takes `entity_id` from it (an event without a usable payload
-  turns nothing on and logs a warning), and the SPA reads the rest.
+aircraft_type, comment}`, plus `user_sub` on SPA-created events. Every writer
+  emits one, so both readers require it: the turn-on automation takes `entity_id`
+  from it (an event without a usable payload turns nothing on and logs a
+  warning), and the SPA reads the rest. On events the SPA creates, `user_email`
+  and `user_sub` come from the signed-in user's OIDC claims (see "OIDC login") —
+  the email for notifications later, the sub (the pilot's ScheduleMaster userid)
+  for bookkeeping. Both are absent for a Home Assistant login, which carries no
+  claims.
 - `packages/` — `scheduling.yaml` (calendar-triggered turn-on), plus the Fly-only
   keepalive rendered at container start. Enabled via
   `homeassistant: packages: !include_dir_named packages` in `configuration.yaml`.

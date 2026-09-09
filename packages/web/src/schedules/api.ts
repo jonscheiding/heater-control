@@ -1,6 +1,7 @@
 import { callService, type Connection } from "home-assistant-js-websocket";
 
 import { getHaTimeZone, haFetch } from "../ha/connection.js";
+import { getUserClaims } from "../ha/user.js";
 import { wallTimeToMs } from "../utils/time.js";
 
 export const SCHEDULES_CALENDAR = "calendar.heater_schedules";
@@ -25,6 +26,8 @@ export interface HeaterSchedule {
   username: string | null;
   userId: string | null;
   userEmail: string | null;
+  /** OIDC `sub` of the creator; only set on events this app created. */
+  userSub: string | null;
   nNumber: string | null;
   aircraftType: string | null;
   /** Flight comment (ScheduleMaster). */
@@ -43,6 +46,12 @@ interface EventPayload {
   username?: string | null;
   user_id?: string | null;
   user_email?: string | null;
+  /**
+   * OIDC `sub` — the creator's ScheduleMaster userid, recorded for bookkeeping.
+   * Only on events this app creates; ScheduleMaster's own events identify the
+   * booking's owner through `user_id`.
+   */
+  user_sub?: string | null;
   n_number?: string | null;
   aircraft_type?: string | null;
   comment?: string | null;
@@ -153,6 +162,7 @@ async function listFromCalendar(
         username: payload?.username ?? null,
         userId: payload?.user_id ?? null,
         userEmail: payload?.user_email ?? null,
+        userSub: payload?.user_sub ?? null,
         nNumber: payload?.n_number ?? null,
         aircraftType: payload?.aircraft_type ?? null,
         comment: payload?.comment ?? null,
@@ -204,12 +214,17 @@ export async function createSchedule(
   const endIso = new Date(
     new Date(input.startIso).getTime() + 60_000,
   ).toISOString();
+  // Who is signed in, straight from the OIDC claims auth_oidc captured: the
+  // email is what notification work will address, the sub is bookkeeping. Both
+  // are null for a Home Assistant login, which just leaves them off the event.
+  const claims = await getUserClaims(connection);
   const payload: EventPayload = {
     entity_id: input.targetEntityId,
     source: "local",
     username: input.username,
     user_id: input.userId,
-    user_email: null,
+    user_email: claims.email,
+    user_sub: claims.sub,
     n_number: input.nNumber,
     aircraft_type: input.aircraftType,
     comment: null,
