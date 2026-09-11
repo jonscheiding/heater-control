@@ -55,7 +55,10 @@ Done by hand on a fresh box; `deploy/` handles everything after:
    one. Saving restarts HA and asks you to confirm within 5 min.
 3. Add the includes to `configuration.yaml`: `auth_oidc: !include auth_oidc.yaml`
    and — once you're ready to email pilots —
-   `heater_notify: !include heater_notify.yaml`.
+   `heater_notify: !include heater_notify.yaml`. Add a `logger:` block too, or
+   every successful notification is invisible: HA shows only warnings by
+   default, so `custom_components.heater_notify` (and `heater_control` /
+   `schedulemaster`) need `info` to report what they did.
 4. `deploy/push.sh --oidc` (auth_oidc component + config + secret), then
    `deploy/push.sh --calendar` (the scheduling calendar), then
    `deploy/push.sh --notify` (the mail config + API key). All idempotent.
