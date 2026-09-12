@@ -16,7 +16,7 @@ from datetime import UTC, datetime, tzinfo
 
 import aiohttp
 
-from .const import RES_LIST
+from .const import LOGGER, RES_LIST
 from .models import Reservation, parse_reservation, yymmdd
 
 __all__ = [
@@ -90,8 +90,37 @@ class ScheduleMasterApi:
                 "purge": "F",
             }
         )
-        rows = data.get("response") or []
+        rows = data.get("response")
+        if rows is None or rows == []:
+            # A zero-row schedule is indistinguishable from an API hiccup in the
+            # caller, and the club's account produces these intermittently — so
+            # record what actually came back rather than just how many rows it
+            # had. Truncated: this carries pilot names and emails.
+            LOGGER.warning(
+                "schlist returned no reservations; raw payload was %s",
+                str(data)[:300],
+            )
+            return []
         if not isinstance(rows, list):
             raise ScheduleMasterError("schlist response was not a list")
-        parsed = (parse_reservation(r, tz) for r in rows if isinstance(r, dict))
-        return [r for r in parsed if r is not None]
+
+        kept: list[Reservation] = []
+        unusable: list[object] = []
+        for row in rows:
+            parsed = parse_reservation(row, tz) if isinstance(row, dict) else None
+            if parsed is None:
+                unusable.append(row)
+            else:
+                kept.append(parsed)
+        if unusable:
+            # A silently dropped row is a booking that never becomes a preheat,
+            # so the heater never comes on for it. Worth a warning on its own,
+            # and it's the other way a poll can report zero reservations.
+            LOGGER.warning(
+                "schlist: dropped %d of %d row(s) as unusable (need N_NO, a "
+                "parseable sch_start, and orig_key or sch_id); first was %s",
+                len(unusable),
+                len(rows),
+                str(unusable[0])[:300],
+            )
+        return kept
