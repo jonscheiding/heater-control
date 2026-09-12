@@ -176,3 +176,37 @@ def make_forecast_lookup(
         return best
 
     return lookup
+
+
+def is_empty_glitch(reservation_count: int, previous_was_empty: bool) -> bool:
+    """Whether an empty poll should be treated as a failure rather than as data.
+
+    The club's ScheduleMaster account returns an empty ``schlist`` on roughly
+    every fifth poll — observed on the prod box at an exact 75-minute cadence,
+    with a valid token and no error of any kind. Believing it is expensive:
+    ``calendar.schedulemaster`` empties, and the calendar trigger re-fetches its
+    upcoming window every 15 minutes, so a preheat that should have started in
+    that window can be dropped and the heater never comes on.
+
+    So an *isolated* empty result is a glitch, and the caller keeps the last
+    known schedule. Two in a row is taken at face value — a genuinely empty
+    schedule (an overnight window, a quiet summer week) must still be able to
+    empty the calendar, or cancelled bookings would linger forever.
+    """
+    return reservation_count == 0 and not previous_was_empty
+
+
+def prune_stale(
+    keys: set[str], current_keys: set[str], *, reservations_seen: bool
+) -> set[str]:
+    """Drop remembered keys whose reservation is gone, keeping the store bounded.
+
+    Only ever prunes against a poll that actually returned something. Forgetting
+    is the dangerous direction for both sets this guards: forgetting a
+    notification re-emails a pilot, and forgetting a suppression resurrects a
+    preheat the pilot cancelled and turns a heater on. Carrying a few stale keys
+    costs nothing by comparison.
+    """
+    if not reservations_seen:
+        return keys
+    return keys & current_keys

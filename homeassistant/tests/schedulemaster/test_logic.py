@@ -188,3 +188,63 @@ def test_a_booking_we_never_projected_stays_unnotified():
     )
     assert to_notify == []
     assert notified == {"k1"}
+
+
+# --- surviving a flaky API --------------------------------------------------
+
+
+def test_an_isolated_empty_poll_is_treated_as_a_glitch():
+    """The club's account returns an empty schlist about every fifth poll."""
+    assert logic.is_empty_glitch(0, previous_was_empty=False)
+
+
+def test_a_second_empty_poll_in_a_row_is_believed():
+    """A genuinely empty schedule must still be able to empty the calendar."""
+    assert not logic.is_empty_glitch(0, previous_was_empty=True)
+
+
+def test_a_poll_with_results_is_never_a_glitch():
+    assert not logic.is_empty_glitch(11, previous_was_empty=True)
+    assert not logic.is_empty_glitch(11, previous_was_empty=False)
+
+
+def test_pruning_drops_keys_whose_reservation_is_gone():
+    assert logic.prune_stale(
+        {"k1", "k2", "gone"}, {"k1", "k2"}, reservations_seen=True
+    ) == {"k1", "k2"}
+
+
+def test_an_empty_poll_prunes_nothing():
+    """Forgetting is the dangerous direction: it re-emails pilots, and it
+    resurrects preheats a pilot cancelled."""
+    assert logic.prune_stale(
+        {"k1", "k2"}, set(), reservations_seen=False
+    ) == {"k1", "k2"}
+
+
+def test_a_genuinely_empty_schedule_does_prune():
+    assert logic.prune_stale({"k1"}, set(), reservations_seen=True) == set()
+
+
+def test_the_duplicate_email_sequence_from_prod():
+    """Poll, empty poll, poll — the pilot is emailed once, not twice.
+
+    This is the bug observed on the box: an empty result wiped the seen-set,
+    so the next good poll saw five brand-new bookings and re-sent all five.
+    """
+    events = _events("k1")
+    notified, primed = set(), True
+
+    to_notify, notified = logic.plan_notifications(
+        events, notified, primed=primed, now=BEFORE_PREHEAT
+    )
+    assert [e.key for e in to_notify] == ["k1"]
+
+    # The empty poll: nothing is pruned, so nothing is forgotten.
+    notified = logic.prune_stale(notified, set(), reservations_seen=False)
+    assert notified == {"k1"}
+
+    to_notify, notified = logic.plan_notifications(
+        events, notified, primed=primed, now=BEFORE_PREHEAT
+    )
+    assert to_notify == []

@@ -22,10 +22,12 @@ from .const import (
 from .logic import (
     PreheatEvent,
     build_nnumber_map,
+    is_empty_glitch,
     make_forecast_lookup,
     normalize_tail,
     plan_notifications,
     project_events,
+    prune_stale,
 )
 
 # Forecast granularity is hourly; don't trust a point more than this far from
@@ -76,6 +78,7 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         self._weather_entity = weather_entity
         self._timezone = timezone
         self._last_success: datetime | None = None
+        self._last_poll_empty = False
         self._read_refresh_lock = asyncio.Lock()
 
     async def async_refresh_if_stale(self) -> None:
@@ -118,14 +121,31 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         except ScheduleMasterError as err:
             raise UpdateFailed(str(err)) from err
 
+        # An isolated empty result is the API hiccuping, not an emptied schedule
+        # (see logic.is_empty_glitch). Fail the update so the coordinator keeps
+        # serving the last known events, rather than emptying the calendar and
+        # forgetting who has already been emailed.
+        if is_empty_glitch(len(reservations), self._last_poll_empty):
+            self._last_poll_empty = True
+            raise UpdateFailed(
+                "schedulemaster returned no reservations; keeping the last known "
+                "schedule in case it's a glitch"
+            )
+        self._last_poll_empty = not reservations
+
         # Prune both sets for reservations that no longer exist (past/removed),
         # keeping the store bounded. A rescheduled flight keeps its orig_key, so
         # a cancel — and an already-sent notification — survive the date change.
         current_keys = {r.key for r in reservations}
-        stale = (self._suppressed | self._notified) - current_keys
-        if stale:
-            self._suppressed -= stale
-            self._notified -= stale
+        suppressed = prune_stale(
+            self._suppressed, current_keys, reservations_seen=bool(reservations)
+        )
+        notified = prune_stale(
+            self._notified, current_keys, reservations_seen=bool(reservations)
+        )
+        if suppressed != self._suppressed or notified != self._notified:
+            self._suppressed = suppressed
+            self._notified = notified
             await self._save_state()
 
         nnumber_map = build_nnumber_map(
