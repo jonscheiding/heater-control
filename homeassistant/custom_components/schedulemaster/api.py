@@ -17,10 +17,17 @@ from datetime import UTC, datetime, tzinfo
 import aiohttp
 
 from .const import LOGGER, RES_LIST
-from .models import Reservation, parse_reservation, yymmdd
+from .models import (
+    TOKEN_EXPIRED,
+    Reservation,
+    error_code,
+    parse_reservation,
+    yymmdd,
+)
 
 __all__ = [
     "Reservation",
+    "TOKEN_EXPIRED",
     "ScheduleMasterApi",
     "ScheduleMasterAuthError",
     "ScheduleMasterError",
@@ -78,18 +85,29 @@ class ScheduleMasterApi:
     async def async_list_reservations(
         self, start: datetime, end: datetime, tz: tzinfo = UTC
     ) -> list[Reservation]:
-        token = await self.async_get_token()
-        data = await self._get_json(
-            {
-                "t": token,
-                "c": "schlist",
-                "res_list": RES_LIST,
-                "st_date": yymmdd(start),
-                "en_date": yymmdd(end),
-                "uid": "0",
-                "purge": "F",
-            }
-        )
+        params = {
+            "c": "schlist",
+            "res_list": RES_LIST,
+            "st_date": yymmdd(start),
+            "en_date": yymmdd(end),
+            "uid": "0",
+            "purge": "F",
+        }
+        data = await self._get_json({**params, "t": await self.async_get_token()})
+
+        # findToken hands back the same token until it expires, so a poll can
+        # pick up one that dies in flight: the API answers
+        # {"error": 102, "desc": "Token expired or not found"} — an error with no
+        # `response` key, which read as "no bookings" until this was noticed.
+        # Re-authenticating gets a fresh one, so retry the call once.
+        if error_code(data) == TOKEN_EXPIRED:
+            LOGGER.info("schlist: token expired mid-poll; re-authenticating")
+            data = await self._get_json({**params, "t": await self.async_get_token()})
+        if (err := error_code(data)) is not None:
+            raise ScheduleMasterError(
+                f"schlist returned error {err}: {data.get('desc') or data}"
+            )
+
         rows = data.get("response")
         if rows is None or rows == []:
             # A zero-row schedule is indistinguishable from an API hiccup in the

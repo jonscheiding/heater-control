@@ -248,3 +248,24 @@ def test_the_duplicate_email_sequence_from_prod():
         events, notified, primed=primed, now=BEFORE_PREHEAT
     )
     assert to_notify == []
+
+
+def test_a_booking_repeated_in_the_feed_yields_one_event():
+    """schlist returns some bookings twice, byte-identical (seen on N737GE).
+
+    Two events share one uid, so the calendar trigger fires twice and the pilot
+    gets two "your preheat failed" emails for a single booking.
+    """
+    events = logic.project_events(
+        [_res(key="k1"), _res(key="k1")], MAP, set(), None,
+        preheat_lead=LEAD, warm_threshold_f=45.0,
+    )
+    assert [e.key for e in events] == ["k1"]
+
+
+def test_distinct_bookings_are_all_kept():
+    events = logic.project_events(
+        [_res(key="k1"), _res(key="k2")], MAP, set(), None,
+        preheat_lead=LEAD, warm_threshold_f=45.0,
+    )
+    assert [e.key for e in events] == ["k1", "k2"]

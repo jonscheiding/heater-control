@@ -77,3 +77,18 @@ def test_parse_optional_end_missing():
 
 def test_yymmdd():
     assert models.yymmdd(datetime(2026, 7, 29, 6, 0, tzinfo=UTC)) == "260729"
+
+
+def test_error_code_spots_an_error_payload():
+    """schlist answers {"error": 102, "desc": "Token expired or not found"} with
+    no `response` key, which read as "no bookings" until it was instrumented."""
+    assert models.error_code({"error": 102, "desc": "Token expired or not found"}) == (
+        models.TOKEN_EXPIRED
+    )
+    assert models.error_code({"error": "102"}) == 102
+
+
+def test_error_code_is_none_for_a_normal_payload():
+    assert models.error_code({"response": []}) is None
+    assert models.error_code({}) is None
+    assert models.error_code({"error": None}) is None

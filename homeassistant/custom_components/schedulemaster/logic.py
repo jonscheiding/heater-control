@@ -86,7 +86,15 @@ def project_events(
     preheating).
     """
     events: list[PreheatEvent] = []
+    seen: set[str] = set()
     for res in reservations:
+        # The feed repeats a booking verbatim sometimes — the same sch_id and
+        # orig_key twice in one schlist response (observed for N737GE). Two
+        # events with one uid means the calendar trigger fires twice, which
+        # turns into two "your preheat failed" emails for one booking.
+        if res.key in seen:
+            continue
+        seen.add(res.key)
         if res.key in suppressed:
             continue
         if res.maint:

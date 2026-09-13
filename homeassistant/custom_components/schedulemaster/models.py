@@ -32,6 +32,18 @@ class Reservation:
         return " ".join(p for p in (self.pilot_first, self.pilot_last) if p).strip()
 
 
+# The API signals a dead token with this code, in an error payload that carries
+# no `response` key at all — so a caller reading `response` sees an empty
+# schedule rather than an error.
+TOKEN_EXPIRED = 102
+
+
+def error_code(data: dict) -> int | None:
+    """The API's error code, or None when the payload isn't an error."""
+    code = data.get("error")
+    return int(code) if isinstance(code, (int, str)) and str(code).isdigit() else None
+
+
 def _to_utc(value: object, tz: tzinfo) -> datetime | None:
     """Parse a ``sch_start``/``sch_end`` wall-time string to an aware UTC datetime.
 
