@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$DEPLOY_DIR/.." && pwd)"
 HA_SRC="$REPO_ROOT/homeassistant"
 # Our hass-oidc-auth fork; keep both in sync with ha-dev/Dockerfile.
 AUTH_OIDC_REPO="${AUTH_OIDC_REPO:-jonscheiding/hass-oidc-auth}"
-AUTH_OIDC_VERSION="${AUTH_OIDC_VERSION:-v1.2.1-alpha1}"
+AUTH_OIDC_VERSION="${AUTH_OIDC_VERSION:-v1.2.1-alpha3}"
 
 die() {
   echo "error: $*" >&2

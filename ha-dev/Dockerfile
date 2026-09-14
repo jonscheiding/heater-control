@@ -19,7 +19,7 @@ FROM ghcr.io/home-assistant/home-assistant:stable
 # carries the compiled static/style.css, while the source only ships the Tailwind
 # input.css, so the login pages would 404 on their stylesheet.
 ARG AUTH_OIDC_REPO="jonscheiding/hass-oidc-auth"
-ARG AUTH_OIDC_VERSION="v1.2.1-alpha1" # keep in sync with deploy/push.sh
+ARG AUTH_OIDC_VERSION="v1.2.1-alpha3" # keep in sync with deploy/push.sh
 
 # The release zip has the component files at its root, so it extracts straight
 # into the custom_component dir. Downloads use Python stdlib.
