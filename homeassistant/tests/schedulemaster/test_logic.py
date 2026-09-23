@@ -101,6 +101,38 @@ def test_project_keeps_cold_flight():
     assert len(events) == 1
 
 
+def test_project_holds_existing_event_inside_hysteresis_band():
+    """50°F is above the 45°F threshold but below the 55°F release."""
+    mild = lambda when: 50.0  # noqa: E731
+    events = logic.project_events(
+        [_res(key="k1")], MAP, set(), mild,
+        preheat_lead=LEAD, warm_threshold_f=45.0, warm_hysteresis_f=10.0,
+        projected={"k1"},
+    )
+    assert len(events) == 1
+
+
+def test_project_does_not_create_inside_hysteresis_band():
+    """Same 50°F, but nothing to hold on to — the bare threshold applies."""
+    mild = lambda when: 50.0  # noqa: E731
+    events = logic.project_events(
+        [_res(key="k1")], MAP, set(), mild,
+        preheat_lead=LEAD, warm_threshold_f=45.0, warm_hysteresis_f=10.0,
+        projected=set(),
+    )
+    assert events == []
+
+
+def test_project_drops_existing_event_past_hysteresis():
+    hot = lambda when: 56.0  # noqa: E731 — clears 45 + 10
+    events = logic.project_events(
+        [_res(key="k1")], MAP, set(), hot,
+        preheat_lead=LEAD, warm_threshold_f=45.0, warm_hysteresis_f=10.0,
+        projected={"k1"},
+    )
+    assert events == []
+
+
 def test_project_keeps_when_forecast_unknown():
     unknown = lambda when: None  # noqa: E731 — fail toward preheating
     events = logic.project_events(

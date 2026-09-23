@@ -122,6 +122,7 @@ def render_schedulemaster():
         ("SM_WEATHER_ENTITY", "weather_entity", str),
         ("SM_TIMEZONE", "timezone", str),
         ("SM_WARM_THRESHOLD_F", "warm_threshold_f", float),
+        ("SM_WARM_HYSTERESIS_F", "warm_hysteresis_f", float),
         ("SM_PREHEAT_LEAD", "preheat_lead", int),
         ("SM_SCAN_INTERVAL", "scan_interval", int),
         ("SM_LOOKAHEAD_DAYS", "lookahead_days", int),

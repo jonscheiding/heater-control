@@ -77,6 +77,8 @@ def project_events(
     *,
     preheat_lead: timedelta,
     warm_threshold_f: float,
+    warm_hysteresis_f: float = 0.0,
+    projected: set[str] | frozenset[str] = frozenset(),
 ) -> list[PreheatEvent]:
     """Project reservations into preheat events.
 
@@ -84,6 +86,15 @@ def project_events(
     tail number maps to no heater, or the forecast at flight time is above the
     warm threshold. If the forecast is unknown we keep the event (fail toward
     preheating).
+
+    The warm cutoff has hysteresis. An hourly forecast that drifts either side
+    of the threshold between polls would otherwise add and remove the same
+    preheat event over and over — the calendar flaps, and with it the trigger
+    the turn-on automation hangs off. So a booking already in ``projected``
+    (the keys the previous projection emitted) survives until the forecast
+    climbs ``warm_hysteresis_f`` *past* the threshold; a booking that has no
+    event yet still needs the forecast at or below the bare threshold to get
+    one. Between the two temperatures the projection just holds what it has.
     """
     events: list[PreheatEvent] = []
     seen: set[str] = set()
@@ -104,7 +115,11 @@ def project_events(
             continue
         if forecast_lookup is not None:
             temp = forecast_lookup(res.start)
-            if temp is not None and temp > warm_threshold_f:
+            # Deleting takes a warmer forecast than creating did (hysteresis).
+            ceiling = warm_threshold_f + (
+                warm_hysteresis_f if res.key in projected else 0.0
+            )
+            if temp is not None and temp > ceiling:
                 continue
         events.append(
             PreheatEvent(

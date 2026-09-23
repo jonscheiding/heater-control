@@ -24,12 +24,14 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_TIMEZONE,
     CONF_USERNAME,
+    CONF_WARM_HYSTERESIS_F,
     CONF_WARM_THRESHOLD_F,
     CONF_WEATHER_ENTITY,
     DEFAULT_BASE_URL,
     DEFAULT_LOOKAHEAD_DAYS,
     DEFAULT_PREHEAT_LEAD,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_WARM_HYSTERESIS_F,
     DEFAULT_WARM_THRESHOLD_F,
     DEFAULT_WEATHER_ENTITY,
     DOMAIN,
@@ -54,6 +56,9 @@ CONFIG_SCHEMA = vol.Schema(
                 ): cv.positive_int,
                 vol.Optional(
                     CONF_WARM_THRESHOLD_F, default=DEFAULT_WARM_THRESHOLD_F
+                ): vol.Coerce(float),
+                vol.Optional(
+                    CONF_WARM_HYSTERESIS_F, default=DEFAULT_WARM_HYSTERESIS_F
                 ): vol.Coerce(float),
                 vol.Optional(
                     CONF_LOOKAHEAD_DAYS, default=DEFAULT_LOOKAHEAD_DAYS
@@ -82,6 +87,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # install), which is exactly when the first poll must record the current
     # bookings silently instead of emailing every pilot at once.
     primed: bool = bool(stored.get("notify_primed", False))
+    # Which bookings currently have a preheat event, for the warm hysteresis.
+    # Empty on a store written before hysteresis existed: the first poll then
+    # judges every booking against the bare threshold, as it used to.
+    projected: set[str] = set(stored.get("projected", []))
 
     username = conf.get(CONF_USERNAME)
     password = conf.get(CONF_PASSWORD)
@@ -103,9 +112,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         suppressed,
         notified,
         primed,
+        projected,
         scan_interval=conf[CONF_SCAN_INTERVAL],
         preheat_lead=conf[CONF_PREHEAT_LEAD],
         warm_threshold_f=conf[CONF_WARM_THRESHOLD_F],
+        warm_hysteresis_f=conf[CONF_WARM_HYSTERESIS_F],
         lookahead_days=conf[CONF_LOOKAHEAD_DAYS],
         weather_entity=conf[CONF_WEATHER_ENTITY],
         timezone=conf.get(CONF_TIMEZONE),

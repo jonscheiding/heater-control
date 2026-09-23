@@ -253,10 +253,14 @@ entity that is a live projection of the upcoming airplane reservations:
   whose forecast temperature at flight time is **above `warm_threshold_f`** is
   omitted (no preheat needed) — so the threshold is the temperature above which
   preheating is unnecessary (~45°F for real use; set it high, e.g. 100, to see
-  everything while testing in warm weather). Flights beyond the forecast horizon
-  have no temperature yet, so they're kept (fail toward preheating). Cancelling an
-  event from the SPA records a suppression (persisted) so it stays cancelled —
-  and, because identity is the durable `orig_key`, survives a booking date change.
+  everything while testing in warm weather). The cutoff has **hysteresis**: an
+  event that already exists isn't dropped until the forecast climbs
+  `warm_hysteresis_f` (default 10°F) _past_ the threshold, so an hourly forecast
+  wobbling around 45°F stops adding and removing the same event every poll.
+  Flights beyond the forecast horizon have no temperature yet, so they're kept
+  (fail toward preheating). Cancelling an event from the SPA records a
+  suppression (persisted) so it stays cancelled — and, because identity is the
+  durable `orig_key`, survives a booking date change.
 - Reservation times (`sch_start`) are **wall-clock in the club's timezone**. The
   component interprets them in HA's own timezone by default; if the HA box isn't
   set to the club's local time, set `timezone` (`SM_TIMEZONE`, e.g.
@@ -268,8 +272,9 @@ entity that is a live projection of the upcoming airplane reservations:
 Config lives in the env-rendered `schedulemaster.yaml` include (like
 `auth_oidc.yaml`), pulled in by `configuration.yaml`. In the container it's
 rendered by `ha-dev/render_config.py` from `SM_USERNAME` / `SM_PASSWORD` (and
-optional `SM_BASE_URL`, `SM_TIMEZONE`, `SM_WARM_THRESHOLD_F`, `SM_PREHEAT_LEAD`,
-`SM_WEATHER_ENTITY`, `SM_SCAN_INTERVAL`, `SM_LOOKAHEAD_DAYS`). On a **prod HAOS
+optional `SM_BASE_URL`, `SM_TIMEZONE`, `SM_WARM_THRESHOLD_F`,
+`SM_WARM_HYSTERESIS_F`, `SM_PREHEAT_LEAD`, `SM_WEATHER_ENTITY`,
+`SM_SCAN_INTERVAL`, `SM_LOOKAHEAD_DAYS`). On a **prod HAOS
 box**, add `schedulemaster: !include schedulemaster.yaml` to the hand-maintained
 `configuration.yaml` and create `schedulemaster.yaml` with the account
 credentials:

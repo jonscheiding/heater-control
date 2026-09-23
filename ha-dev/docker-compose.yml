@@ -43,6 +43,7 @@ services:
       - SM_PASSWORD=${SM_PASSWORD:-}
       - SM_BASE_URL=${SM_BASE_URL:-}
       - SM_WARM_THRESHOLD_F=${SM_WARM_THRESHOLD_F:-}
+      - SM_WARM_HYSTERESIS_F=${SM_WARM_HYSTERESIS_F:-}
       - SM_WEATHER_ENTITY=${SM_WEATHER_ENTITY:-}
       - SM_PREHEAT_LEAD=${SM_PREHEAT_LEAD:-}
       # Timezone of the ScheduleMaster wall-times; set when HA's own tz isn't the

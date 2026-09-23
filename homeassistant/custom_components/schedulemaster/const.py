@@ -13,6 +13,9 @@ CONF_BASE_URL = "base_url"
 CONF_SCAN_INTERVAL = "scan_interval"  # minutes
 CONF_PREHEAT_LEAD = "preheat_lead"  # minutes before flight to start the heater
 CONF_WARM_THRESHOLD_F = "warm_threshold_f"  # skip preheat when warmer than this
+# How far above the threshold the forecast must climb before an *existing*
+# preheat event is dropped (hysteresis; see logic.project_events).
+CONF_WARM_HYSTERESIS_F = "warm_hysteresis_f"
 CONF_LOOKAHEAD_DAYS = "lookahead_days"
 CONF_WEATHER_ENTITY = "weather_entity"
 # Timezone the reservation wall-times are in. Defaults to HA's own timezone;
@@ -23,6 +26,7 @@ DEFAULT_BASE_URL = "https://smapi.schedulemaster.com"
 DEFAULT_SCAN_INTERVAL = 60
 DEFAULT_PREHEAT_LEAD = 90
 DEFAULT_WARM_THRESHOLD_F = 45.0
+DEFAULT_WARM_HYSTERESIS_F = 10.0
 DEFAULT_LOOKAHEAD_DAYS = 1
 DEFAULT_WEATHER_ENTITY = "weather.forecast_home"
 

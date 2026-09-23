@@ -52,10 +52,12 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         suppressed: set[str],
         notified: set[str],
         primed: bool,
+        projected: set[str],
         *,
         scan_interval: int,
         preheat_lead: int,
         warm_threshold_f: float,
+        warm_hysteresis_f: float,
         lookahead_days: int,
         weather_entity: str,
         timezone: str | None = None,
@@ -72,8 +74,13 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
         self._suppressed = suppressed
         self._notified = notified
         self._primed = primed
+        # Keys the last projection emitted — the "already has an event" side of
+        # the warm hysteresis. Persisted so a restart mid-band doesn't drop a
+        # preheat the pilot has already been emailed about.
+        self._projected = projected
         self._preheat_lead = timedelta(minutes=preheat_lead)
         self._warm_threshold_f = warm_threshold_f
+        self._warm_hysteresis_f = warm_hysteresis_f
         self._lookahead = timedelta(days=lookahead_days)
         self._weather_entity = weather_entity
         self._timezone = timezone
@@ -160,7 +167,13 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
             forecast_lookup,
             preheat_lead=self._preheat_lead,
             warm_threshold_f=self._warm_threshold_f,
+            warm_hysteresis_f=self._warm_hysteresis_f,
+            projected=self._projected,
         )
+        projected = {event.key for event in events}
+        if projected != self._projected:
+            self._projected = projected
+            await self._save_state()
 
         # One observable line per poll (see configuration.yaml logger config).
         unmapped = sorted(
@@ -288,5 +301,6 @@ class ScheduleMasterCoordinator(DataUpdateCoordinator[list[PreheatEvent]]):
                 # no bookings on its first poll would prime again later and skip
                 # a real one.
                 "notify_primed": self._primed,
+                "projected": sorted(self._projected),
             }
         )
