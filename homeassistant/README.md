@@ -315,6 +315,9 @@ Two guards make this safe to run before it's ready for pilots:
 
 - **`redirect_to`** sends every message to one fixed address instead of the
   pilot, keeping the intended recipient in the subject (`[→ amy@…]`) and body.
+- **`copy_to`** is the step after: the pilot gets their message, and a copy
+  marked the same way goes to this address. A redirect wins over it, so a copy
+  can never be what lets mail through to a pilot.
 - **No `api_key` means log-only**: messages are rendered and written to the HA
   log in full, and no provider is called. That's the default in dev and on the
   Fly demo, so neither can mail a real pilot. Either way every message is
@@ -327,7 +330,7 @@ window at once.
 
 Config lives in the env-rendered `heater_notify.yaml` include (like
 `auth_oidc.yaml`). In the container it comes from `HN_API_KEY` / `HN_FROM` /
-`HN_REPLY_TO` / `HN_REDIRECT_TO` / `HN_APP_URL`; on a prod HAOS box add
+`HN_REPLY_TO` / `HN_REDIRECT_TO` / `HN_COPY_TO` / `HN_APP_URL`; on a prod HAOS box add
 `heater_notify: !include heater_notify.yaml` to `configuration.yaml` and run
 `deploy/push.sh --notify`, which renders the include and writes the key to
 `secrets.yaml` as `heater_notify_api_key`.

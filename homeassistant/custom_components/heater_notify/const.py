@@ -16,6 +16,9 @@ CONF_REPLY_TO = "reply_to"
 # When set, EVERY message goes here instead of the pilot. The intended
 # recipient stays visible in the subject and body (see logic.build_message).
 CONF_REDIRECT_TO = "redirect_to"
+# When set, every message goes to the pilot AND a copy goes here, marked the
+# same way a redirected one is. Ignored while redirect_to is set.
+CONF_COPY_TO = "copy_to"
 # Link to the SPA, included in message bodies when set.
 CONF_APP_URL = "app_url"
 

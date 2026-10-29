@@ -4,7 +4,7 @@ One place that turns "tell this pilot about this" into an email, so neither
 ``schedulemaster`` nor ``heater_control`` grows a mail client — they call the
 ``heater_notify.send`` service and stay unaware of each other and of the
 provider. It owns three things the callers shouldn't each reimplement: the
-redirect flag, the log line, and the message wording.
+redirect and copy flags, the log line, and the message wording.
 
 YAML-configured (``heater_notify:`` in configuration.yaml, rendered from env
 like the other includes). With no ``api_key`` it runs in log-only mode.
@@ -25,6 +25,7 @@ from .const import (
     CONF_API_KEY,
     CONF_API_URL,
     CONF_APP_URL,
+    CONF_COPY_TO,
     CONF_FROM,
     CONF_REDIRECT_TO,
     CONF_REPLY_TO,
@@ -34,7 +35,7 @@ from .const import (
     LOGGER,
     SERVICE_SEND,
 )
-from .logic import KINDS, Message, build_message
+from .logic import KINDS, Message, build_messages
 from .transport import EmailTransport, NotifyTransportError
 
 CONFIG_SCHEMA = vol.Schema(
@@ -49,6 +50,7 @@ CONFIG_SCHEMA = vol.Schema(
                     vol.Optional(CONF_FROM, default=DEFAULT_FROM): cv.string,
                     vol.Optional(CONF_REPLY_TO): cv.string,
                     vol.Optional(CONF_REDIRECT_TO): cv.string,
+                    vol.Optional(CONF_COPY_TO): cv.string,
                     vol.Optional(CONF_APP_URL): cv.string,
                 }
             ),
@@ -76,6 +78,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     api_key = (conf.get(CONF_API_KEY) or "").strip()
     redirect_to = (conf.get(CONF_REDIRECT_TO) or "").strip() or None
+    copy_to = (conf.get(CONF_COPY_TO) or "").strip() or None
+    if redirect_to and copy_to:
+        LOGGER.warning(
+            "both redirect_to and copy_to are set — redirecting, so copy_to is "
+            "ignored and no message reaches a pilot"
+        )
+        copy_to = None
     app_url = (conf.get(CONF_APP_URL) or "").strip() or None
 
     transport: EmailTransport | None = None
@@ -88,9 +97,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             (conf.get(CONF_REPLY_TO) or "").strip() or None,
         )
         LOGGER.info(
-            "sending as %s%s",
+            "sending as %s%s%s",
             conf[CONF_FROM],
             f", redirecting every message to {redirect_to}" if redirect_to else "",
+            f", copying every message to {copy_to}" if copy_to else "",
         )
     else:
         LOGGER.warning(
@@ -101,19 +111,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _handle_send(call: ServiceCall) -> None:
         kind = call.data[ATTR_KIND]
         intended = call.data.get(ATTR_TO)
-        message = build_message(
+        messages = build_messages(
             kind,
             intended,
             call.data.get(ATTR_CONTEXT) or {},
             redirect_to=redirect_to,
+            copy_to=copy_to,
             app_url=app_url,
         )
-        if message is None:
+        if not messages:
             LOGGER.warning(
                 "not sending a %s message: no email address for the recipient", kind
             )
             return
-        await _async_deliver(transport, message)
+        for message in messages:
+            await _async_deliver(transport, message)
 
     hass.services.async_register(DOMAIN, SERVICE_SEND, _handle_send, schema=SEND_SCHEMA)
     return True

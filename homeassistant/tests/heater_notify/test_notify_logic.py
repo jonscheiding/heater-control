@@ -78,6 +78,51 @@ def test_redirect_to_the_same_address_is_not_a_redirect():
     assert not msg.subject.startswith("[")
 
 
+# --- copying ----------------------------------------------------------------
+
+
+def build_all(**kwargs):
+    """build_messages with the scheduled-preheat defaults."""
+    kwargs.setdefault("kind", logic.KIND_PREHEAT_SCHEDULED)
+    kwargs.setdefault("intended_to", "amy@example.com")
+    kwargs.setdefault("context", SCHEDULED)
+    return logic.build_messages(**kwargs)
+
+
+def test_no_flags_sends_just_the_pilots_message():
+    (msg,) = build_all()
+    assert msg.to == "amy@example.com"
+    assert not msg.redirected
+
+
+def test_copy_goes_to_the_pilot_and_the_copy_address():
+    pilot, copy = build_all(copy_to="jon@example.com")
+    assert pilot.to == "amy@example.com"
+    assert not pilot.redirected
+    assert copy.to == "jon@example.com"
+    assert copy.intended_to == "amy@example.com"
+    assert copy.subject.startswith("[→ amy@example.com] ")
+    assert "also sent to amy@example.com" in copy.text
+    assert "Redirected" not in copy.text
+
+
+def test_redirect_wins_over_copy():
+    """A copy must never be what lets mail through to a pilot."""
+    (msg,) = build_all(redirect_to="jon@example.com", copy_to="ops@example.com")
+    assert msg.to == "jon@example.com"
+    assert "Redirected" in msg.text
+
+
+def test_copy_to_the_pilots_own_address_is_not_a_duplicate():
+    (msg,) = build_all(copy_to="AMY@example.com")
+    assert msg.to == "amy@example.com"
+
+
+@pytest.mark.parametrize("intended", [None, "", "   "])
+def test_no_address_sends_nowhere_even_when_copying(intended):
+    assert build_all(intended_to=intended, copy_to="jon@example.com") == []
+
+
 # --- times ------------------------------------------------------------------
 
 

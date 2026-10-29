@@ -147,6 +147,7 @@ def render_heater_notify():
         ("HN_FROM", "from"),
         ("HN_REPLY_TO", "reply_to"),
         ("HN_REDIRECT_TO", "redirect_to"),
+        ("HN_COPY_TO", "copy_to"),
         ("HN_APP_URL", "app_url"),
     ):
         val = os.environ.get(env, "").strip()

@@ -55,6 +55,7 @@ services:
       - HN_API_KEY=${HN_API_KEY:-}
       - HN_FROM=${HN_FROM:-}
       - HN_REDIRECT_TO=${HN_REDIRECT_TO:-}
+      - HN_COPY_TO=${HN_COPY_TO:-}
       - HN_APP_URL=${HN_APP_URL:-http://localhost:5173}
       # Failure-watch tuning; unset means the production defaults (2 min ack,
       # 10 min power check). Shorten to see a failure email without the wait.

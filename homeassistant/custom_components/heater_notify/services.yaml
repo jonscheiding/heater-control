@@ -2,8 +2,9 @@ send:
   name: Send a pilot notification
   description: >-
     Render and send one message to a pilot. Goes to the configured redirect
-    address instead when one is set, and is only logged (never sent) when no
-    api_key is configured.
+    address instead when one is set, also goes to the configured copy address
+    when one is set, and is only logged (never sent) when no api_key is
+    configured.
   fields:
     kind:
       name: Kind

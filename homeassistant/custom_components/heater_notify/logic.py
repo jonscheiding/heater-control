@@ -1,6 +1,7 @@
 """Pure message logic — no Home Assistant imports, so it unit-tests directly.
 
-Decides *where* a message actually goes (the redirect flag) and *what it says*.
+Decides *where* a message actually goes (the redirect and copy flags) and *what
+it says*.
 Everything here is a plain function over plain data: the HA layer supplies the
 context and hands the rendered message to the transport.
 """
@@ -197,8 +198,13 @@ def build_message(
     *,
     redirect_to: str | None = None,
     app_url: str | None = None,
+    copy: bool = False,
 ) -> Message | None:
-    """Render a message, or None when there's no usable recipient or kind."""
+    """Render a message, or None when there's no usable recipient or kind.
+
+    ``copy`` only changes the wording of the note on a message that isn't going
+    to its intended recipient: a copy says the pilot got it too.
+    """
     renderer = RENDERERS.get(kind)
     if renderer is None:
         return None
@@ -213,7 +219,12 @@ def build_message(
         # Keep a redirected message attributable, in the subject line so it's
         # visible in the inbox list and in the body so a forward carries it.
         subject = f"[→ {intended}] {subject}"
-        body = [f"(Redirected — this message was for {intended}.)", *body]
+        note = (
+            f"(Copy — this message was also sent to {intended}.)"
+            if copy
+            else f"(Redirected — this message was for {intended}.)"
+        )
+        body = [note, *body]
 
     body = [*body, "—", SIGNATURE]
     return Message(
@@ -224,3 +235,34 @@ def build_message(
         text="\n\n".join(body),
         html="\n".join(f"<p>{escape(line)}</p>" for line in body),
     )
+
+
+def build_messages(
+    kind: str,
+    intended_to: str | None,
+    context: dict | None = None,
+    *,
+    redirect_to: str | None = None,
+    copy_to: str | None = None,
+    app_url: str | None = None,
+) -> list[Message]:
+    """Every message one send produces: the pilot's, plus a copy when asked.
+
+    ``copy_to`` is ``redirect_to`` that also lets the pilot's message through.
+    A redirect wins over it — the redirect is the safety valve, and a copy must
+    never be the thing that lets mail reach a pilot.
+    """
+    if (redirect_to or "").strip():
+        message = build_message(
+            kind, intended_to, context, redirect_to=redirect_to, app_url=app_url
+        )
+        return [message] if message else []
+
+    message = build_message(kind, intended_to, context, app_url=app_url)
+    if message is None:
+        return []
+    copy = build_message(
+        kind, intended_to, context, redirect_to=copy_to, app_url=app_url, copy=True
+    )
+    # A copy to the pilot's own address would just be a duplicate.
+    return [message, copy] if copy and copy.redirected else [message]
