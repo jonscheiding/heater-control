@@ -33,6 +33,12 @@ def render_auth_oidc():
                 f"client_secret: !secret {SECRET_KEY}",
                 f"discovery_url: {_q(os.environ.get('OIDC_DISCOVERY_URL', ''))}",
                 f"display_name: {_q(os.environ.get('OIDC_DISPLAY_NAME', 'OpenID Connect (SSO)'))}",
+                # Shown on the login pages; unset keeps the component's own icon.
+                *(
+                    [f"icon_url: {_q(os.environ['OIDC_ICON_URL'])}"]
+                    if os.environ.get("OIDC_ICON_URL")
+                    else []
+                ),
                 # The proxy only hands out `email` under the email scope.
                 "additional_scopes:",
                 "  - email",
