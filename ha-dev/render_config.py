@@ -67,10 +67,6 @@ def render_auth_oidc():
             "include_groups_scope": False,
             # Force https on generated URLs behind a TLS-terminating proxy (Fly).
             "force_https": _bool("OIDC_FORCE_HTTPS", False),
-            # Skip the "Continue on this device / use a code" screen: pilots log
-            # in in their own browser, so there is nothing to choose. (The
-            # cross-device code flow is what this gives up.)
-            "disable_device_code_login": True,
         },
         "claims": {
             "display_name": "name",

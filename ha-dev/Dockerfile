@@ -13,13 +13,12 @@
 FROM ghcr.io/home-assistant/home-assistant:stable
 
 # auth_oidc is fetched from a tagged RELEASE of our hass-oidc-auth fork at build
-# time — no HACS, no runtime download. The fork adds the two options this project
-# needs (features.disable_device_code_login, claims.extra); see
-# ../homeassistant/README.md. Use the release asset, not the tag source: it
+# time — no HACS, no runtime download. The fork adds the one option this project
+# needs (claims.extra); see ../homeassistant/README.md. Use the release asset, not the tag source: it
 # carries the compiled static/style.css, while the source only ships the Tailwind
 # input.css, so the login pages would 404 on their stylesheet.
 ARG AUTH_OIDC_REPO="jonscheiding/hass-oidc-auth"
-ARG AUTH_OIDC_VERSION="v1.2.1-alpha3" # keep in sync with deploy/push.sh
+ARG AUTH_OIDC_VERSION="v1.4.0-js1" # keep in sync with deploy/push.sh
 
 # The release zip has the component files at its root, so it extracts straight
 # into the custom_component dir. Downloads use Python stdlib.

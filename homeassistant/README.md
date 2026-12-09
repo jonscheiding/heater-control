@@ -350,13 +350,8 @@ Pilots sign in through `auth_oidc`, which talks to the ScheduleMaster OIDC proxy
 (`packages/oidc-proxy/`). We track a **fork**,
 [`jonscheiding/hass-oidc-auth`](https://github.com/jonscheiding/hass-oidc-auth),
 pinned by `AUTH_OIDC_VERSION` (`ha-dev/Dockerfile` and `deploy/push.sh`, kept in
-sync) — it carries two options this project needs, both set by the config
-renderers:
+sync) — it carries one option this project needs, set by the config renderers:
 
-- `features.disable_device_code_login: true` — skips the "Continue on this
-  device / use a code from another device" screen, making browser login one
-  step. This replaced a local source patch of `endpoints/finish.py`. The
-  cross-device code flow (used by the mobile companion app) is what it gives up.
 - `claims.extra: [email, sub]` — captures those two claims from the proxy onto
   the user's OIDC credential in `.storage/auth`, refreshed on every login. Also
   needs `additional_scopes: [email]`, since the proxy only hands out `email`

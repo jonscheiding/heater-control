@@ -41,9 +41,6 @@ def render_auth_oidc():
                 "  automatic_person_creation: true",
                 "  include_groups_scope: false",
                 f"  force_https: {'true' if _bool('OIDC_FORCE_HTTPS') else 'false'}",
-                # Skip the "Continue on this device / use a code" screen; pilots
-                # log in in their own browser (gives up cross-device codes).
-                "  disable_device_code_login: true",
                 "claims:",
                 "  display_name: name",
                 "  username: preferred_username",
